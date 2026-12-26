@@ -35,12 +35,12 @@ export function Candidates() {
               </div>
               <button
                 type="button"
-                class={added ? "add-pv added" : "add-pv"}
+                class="add-pv"
                 disabled={added}
                 aria-label={`${pv[0]}からの読み筋${added ? "は追加済み" : "を分岐に追加"}`}
                 onClick={() => addPvBranch(node, branch)}
               >
-                {added ? "✓ 追加済み" : "分岐に追加"}
+                分岐に追加
               </button>
             </li>
           );

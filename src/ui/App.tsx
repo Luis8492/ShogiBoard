@@ -178,7 +178,6 @@ function Peek(props: { label: string; onOpen: () => void }) {
         </button>
       )}
       {!fork && branch && <BackToMain start={branch} />}
-      <Remaining />
       <button
         type="button"
         class="peek-open"
@@ -189,6 +188,7 @@ function Peek(props: { label: string; onOpen: () => void }) {
         {plain && "棋譜・グラフ"}
         <Icon d="M6 15l6-6 6 6" />
       </button>
+      <Remaining />
     </div>
   );
 }
@@ -218,10 +218,10 @@ function Tabs(props: { tab: Tab; onSelect: (tab: Tab) => void; onFold: () => voi
           {label}
         </button>
       ))}
-      <Remaining />
       <button type="button" class="fold" aria-label="棋譜・グラフを畳む" onClick={props.onFold}>
         <Icon d="M6 9l6 6 6-6" />
       </button>
+      <Remaining />
     </div>
   );
 }
@@ -229,7 +229,12 @@ function Tabs(props: { tab: Tab; onSelect: (tab: Tab) => void; onFold: () => voi
 /** 未解析の局面数。0になれば全局面が設定どおりの深さで読めている。 */
 function Remaining() {
   const count = remaining.value;
-  return count && engineState.value.kind === "ready" ? <RemainingBadge count={count} /> : null;
+  // 対局中は1手ごとに出たり消えたりする。隣のボタンが動かないよう、場所はいつも空けておく
+  return (
+    <div class="remaining">
+      {count > 0 && engineState.value.kind === "ready" && <RemainingBadge count={count} />}
+    </div>
+  );
 }
 
 /** ふだんは数だけを出し、押すと内訳と所要時間の目安を見せる */
@@ -245,7 +250,7 @@ function RemainingBadge(props: { count: number }) {
     return () => document.removeEventListener("pointerdown", onDown);
   }, [open]);
   return (
-    <div class="remaining" ref={root}>
+    <div ref={root}>
       <button
         type="button"
         aria-label={`解析が終わっていない局面 ${props.count}`}
