@@ -7,6 +7,7 @@ import {
   Square,
   handPieceTypes,
   reverseColor,
+  unpromotedPieceType,
 } from "tsshogi";
 import type { ComponentChildren } from "preact";
 import { GLYPHS } from "./glyphs";
@@ -14,9 +15,9 @@ import { pieceStyle, playMotion, shadowStyle } from "./motion";
 
 const CELL = 100;
 const TOP = 34;
-const LEFT = 12;
-const RIGHT = 34;
-const BOTTOM = 12;
+const LEFT = 26;
+const RIGHT = 36;
+const BOTTOM = 16;
 const ROW = 108;
 const WIDTH = LEFT + CELL * 9 + RIGHT;
 const HEIGHT = TOP + ROW * 9 + BOTTOM;
@@ -30,17 +31,48 @@ export interface Arrow {
   order: number;
 }
 
+/**
+ * 駒の大きさと、駒の中の字の大きさ。実物の駒と同じく、歩は小さく玉は大きくする。
+ * 全部同じ大きさにすると、マスが均一に埋まって盤が窮屈に見える。
+ */
+const SIZE: Record<string, { piece: number; glyph: number }> = {
+  king: { piece: 1.07, glyph: 0.64 },
+  rook: { piece: 1.04, glyph: 0.6 },
+  bishop: { piece: 1.04, glyph: 0.6 },
+  gold: { piece: 1, glyph: 0.59 },
+  silver: { piece: 1, glyph: 0.59 },
+  knight: { piece: 0.95, glyph: 0.59 },
+  lance: { piece: 0.93, glyph: 0.59 },
+  pawn: { piece: 0.86, glyph: 0.58 },
+};
+const sizeOf = (type: PieceType) => SIZE[unpromotedPieceType(type)];
+
 function PieceShape(props: { type: PieceType; color: Color; opposite: boolean }) {
   const promoted = /^prom|dragon|horse/.test(props.type);
   const glyph = props.type === "king" && props.color === Color.WHITE ? "king2" : props.type;
+  const size = sizeOf(props.type);
+  const pose = `scale(${size.piece})${props.opposite ? " rotate(180)" : ""}`;
   return (
-    <g transform={props.opposite ? "rotate(180)" : undefined}>
-      <path class="piece-body" d={PIECE_PATH} />
-      <path
-        class={promoted ? "piece-glyph promoted" : "piece-glyph"}
-        d={GLYPHS[glyph]}
-        transform="translate(0 5) scale(.62)"
-      />
+    <>
+      {/* 厚み。どちら向きの駒でも画面の下側に見える */}
+      <path class="piece-edge" d={PIECE_PATH} transform={`translate(2.5 5) ${pose}`} />
+      <g transform={pose}>
+        <path class="piece-body" d={PIECE_PATH} />
+        <path
+          class={promoted ? "piece-glyph promoted" : "piece-glyph"}
+          d={GLYPHS[glyph]}
+          transform={`translate(0 5) scale(${size.glyph})`}
+        />
+      </g>
+    </>
+  );
+}
+
+/** 浮いている駒が盤に落とす影 */
+function PieceShadow(props: { type: PieceType; style?: ReturnType<typeof shadowStyle> }) {
+  return (
+    <g transform={`scale(${sizeOf(props.type).piece})`}>
+      <path class="piece-shadow" d={PIECE_PATH} style={props.style} />
     </g>
   );
 }
@@ -49,7 +81,7 @@ function PieceShape(props: { type: PieceType; color: Color; opposite: boolean })
 function RestingPiece(props: { type: PieceType; color: Color; opposite: boolean; held: boolean }) {
   return (
     <>
-      <path class="piece-shadow" d={PIECE_PATH} style={props.held ? shadowStyle(1) : undefined} />
+      <PieceShadow type={props.type} style={props.held ? shadowStyle(1) : undefined} />
       <g class="liftable" style={props.held ? pieceStyle(1) : undefined}>
         <PieceShape type={props.type} color={props.color} opposite={props.opposite} />
       </g>
@@ -280,7 +312,7 @@ function MovedPiece(props: {
         </g>
       )}
       <g ref={carrier}>
-        <path class="piece-shadow" d={PIECE_PATH} />
+        <PieceShadow type={move.pieceType} />
         <g class="moved-piece">
           <PieceShape
             type={move.promote ? promotedType(move.pieceType) : move.pieceType}
@@ -419,8 +451,10 @@ function Hand(props: {
 }) {
   const hand = props.position.hand(props.color);
   const mark = props.color === Color.BLACK ? "☗" : "☖";
+  // 持ち駒の種類が多いと名前の幅が足りなくなるので、小さくして2行に収める
+  const crowded = handPieceTypes.filter((type) => hand.count(type)).length >= 6;
   return (
-    <div class={props.active ? "hand active" : "hand"}>
+    <div class={`hand${props.active ? " active" : ""}${crowded ? " crowded" : ""}`}>
       <div class="player">
         <span class="mark">{mark}</span>
         <span class="player-name">{props.name}</span>

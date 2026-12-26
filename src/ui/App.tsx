@@ -73,7 +73,10 @@ export function App(props: { restored: boolean }) {
   useLayoutEffect(() => {
     lastShown.current = shown;
   }, [shown]);
-  const showArrows = isWide ? mode.value === "review" : tab === "candidates";
+  // 対局中（途中で前の局面を見ているときも含む）は棋譜などを1行に畳み、盤と駒台を広く取る
+  const inGame = mode.value === "play" || liveNode.value !== null;
+  const compact = !isWide && inGame && !settings.value.showPanel;
+  const showArrows = isWide ? mode.value === "review" : !compact && tab === "candidates";
   const arrows = showArrows
     ? ((nodeData(node).analysis ?? nodeData(node).live)?.lines ?? [])
         .slice(0, 3)
@@ -87,7 +90,7 @@ export function App(props: { restored: boolean }) {
   };
 
   return (
-    <main class={isWide ? "app wide" : "app"}>
+    <main class={isWide ? "app wide" : compact ? "app compact" : "app"}>
       <div class="left">
         <EvalStrip />
         <Board
@@ -124,6 +127,18 @@ export function App(props: { restored: boolean }) {
             </section>
             <section class="panel panel-moves">{panels.moves}</section>
           </div>
+        ) : compact ? (
+          <button
+            type="button"
+            class="peek"
+            aria-expanded="false"
+            onClick={() => updateSettings({ showPanel: true })}
+          >
+            <span>{shown.ply ? `${shown.ply} ${shown.displayText}` : "開始局面"}</span>
+            <Remaining />
+            <span class="peek-label">棋譜・グラフ</span>
+            <Icon d="M6 15l6-6 6 6" />
+          </button>
         ) : (
           <>
             <div class="tabs" role="tablist">
@@ -139,6 +154,16 @@ export function App(props: { restored: boolean }) {
                 </button>
               ))}
               <Remaining />
+              {inGame && (
+                <button
+                  type="button"
+                  class="fold"
+                  aria-label="棋譜・グラフを畳む"
+                  onClick={() => updateSettings({ showPanel: false })}
+                >
+                  <Icon d="M6 9l6 6 6-6" />
+                </button>
+              )}
             </div>
             <section class="panel" role="tabpanel">
               {panels[tab]}

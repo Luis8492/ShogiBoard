@@ -63,7 +63,13 @@ export const flipped = signal(false);
 /** 対局が終わった直後に大きく出す勝敗。閉じるか、次の操作をすると消える。 */
 export const outcome = signal<{ kind: "win" | "lose" | "draw"; reason: string } | null>(null);
 export const settings = signal<Settings>(
-  loadSettings({ analysisNodes: 4_000_000, showEval: true, evalUnit: "rate", aiResigns: true }),
+  loadSettings({
+    analysisNodes: 4_000_000,
+    showEval: true,
+    evalUnit: "rate",
+    showPanel: false,
+    aiResigns: true,
+  }),
 );
 export const engineState = signal<
   { kind: "loading" } | { kind: "ready" } | { kind: "error"; message: string }
