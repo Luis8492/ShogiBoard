@@ -3,12 +3,12 @@ import { describe, expect, it } from "vitest";
 import { evalPosition, formatScore, judgeMove } from "../src/game/evaluation";
 import { formatPv, importText, toKif } from "../src/game/formats";
 import {
+  branchStart,
   children,
   deserializeTree,
   enginePosition,
   hasLegalMove,
   leafOf,
-  lengthAfter,
   nodeData,
   nodeJudgement,
   serializeTree,
@@ -63,11 +63,25 @@ describe("棋譜ツリー", () => {
     expect(enginePosition(record, record.first)).not.toContain("moves");
   });
 
-  it("選択中の分岐の末端と、続きの手数が分かる", () => {
-    const { record, fork } = branched();
+  it("選択中の分岐の末端が分かる", () => {
+    const { fork } = branched();
     expect(usiOf(leafOf(fork))).toBe("6g6f");
-    expect(lengthAfter(children(fork)[0])).toBe(1);
-    expect(lengthAfter(record.first)).toBe(4);
+  });
+
+  it("本譜から外れた最初の手が分かる", () => {
+    const { record, fork } = branched();
+    const [main, side] = children(fork);
+    // 分岐の中でさらに分かれても、最初に外れた手を返す
+    play(record, "8c8d");
+    record.gotoNode(side);
+    const nested = play(record, "4a3b");
+
+    expect(branchStart(record.first)).toBeNull();
+    expect(branchStart(fork)).toBeNull();
+    // 分岐を選んで表示していても、本譜は先頭の手のまま変わらない
+    expect(branchStart(main.next!)).toBeNull();
+    expect(branchStart(side)).toBe(side);
+    expect(branchStart(nested)).toBe(side);
   });
 });
 

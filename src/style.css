@@ -22,6 +22,9 @@
   --mistake: #f18a59;
   --blunder: #dc3c3d;
   --good: #0aac23;
+  --branch: #7a3b78;
+  --branch-wash: #f3e6ee;
+  --branch-line: #c9a3c4;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -41,6 +44,9 @@
     --piece: #f3ddab;
     --black-side: #0d1011;
     --white-side: #dfe4e0;
+    --branch: #dfa6d8;
+    --branch-wash: #3b2938;
+    --branch-line: #7d587a;
   }
 }
 
@@ -723,17 +729,14 @@ button:disabled {
   overflow-y: auto;
 }
 
+/* 指し手・分岐の印・操作。印や操作がない行でも、評価値の位置が揃うように列を空けておく */
 .row {
-  display: flex;
-}
-
-/* 開始局面には操作ボタンがないので、評価値の位置を他の行に揃える */
-.row > .row-main:only-child {
-  padding-right: 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 50px 40px;
+  align-items: center;
 }
 
 .row-main {
-  flex: 1;
   min-width: 0;
   min-height: 38px;
   padding: 0 0 0 10px;
@@ -745,9 +748,23 @@ button:disabled {
   text-align: left;
 }
 
+.row.in-branch {
+  background: color-mix(in srgb, var(--branch-wash) 55%, transparent);
+}
+
+.row.in-branch .ply {
+  font-weight: 700;
+  color: var(--branch);
+}
+
 .row.current {
   background: var(--accent-wash);
   font-weight: 700;
+}
+
+.row.in-branch.current {
+  background: var(--branch-wash);
+  box-shadow: inset 0 0 0 1px var(--branch-line);
 }
 
 .ply {
@@ -769,37 +786,141 @@ button:disabled {
 }
 
 .row-more {
-  flex: none;
-  width: 40px;
+  grid-column: 3;
+  align-self: stretch;
   border: 0;
   background: none;
   color: var(--ink-2);
 }
 
-.variations {
-  margin: 0 40px 6px 44px;
-  padding: 0;
-  list-style: none;
-  border-left: 2px solid var(--line);
-}
+/* ---- 分岐 ---- */
 
-.variation {
-  width: 100%;
-  min-height: 34px;
-  padding-left: 0;
-  color: var(--ink-2);
-  font-size: 14px;
-}
-
-.fork {
+.fork-icon {
   flex: none;
-  width: 10px;
-  height: 2px;
-  background: var(--line);
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
 }
 
-.rest {
-  font-size: 12px;
+.ways {
+  grid-column: 2;
+  justify-self: end;
+  min-width: 40px;
+  height: 30px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1px solid var(--branch-line);
+  border-radius: 15px;
+  background: var(--surface);
+  color: var(--branch);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.branch-bar {
+  flex: none;
+  min-height: 36px;
+  padding: 0 6px 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--branch-line);
+  background: var(--branch-wash);
+  color: var(--branch);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.branch-bar span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.branch-bar button {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--branch);
+  border-radius: 8px;
+  background: var(--surface);
+  font-weight: 700;
+}
+
+/* 棋譜の欄が低い画面では、帯をタブの行に収めて、棋譜の見える行を減らさない */
+@media (max-height: 800px) and (max-width: 899px) {
+  .tabs:has(+ .branch-bar) {
+    padding-right: 108px;
+  }
+
+  .tabs:has(+ .branch-bar) .remaining,
+  .branch-bar span {
+    display: none;
+  }
+
+  .right {
+    position: relative;
+  }
+
+  .branch-bar {
+    position: absolute;
+    top: 0;
+    right: 0;
+    height: 38px;
+    border: 0;
+    background: none;
+  }
+}
+
+.next-moves {
+  flex: none;
+  padding: 6px 8px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+
+/* 幅は手の数によらず一定。3つ目からは端がのぞき、横に送れると分かる */
+.next-move {
+  flex: 0 0 clamp(136px, calc((100% - 44px) / 2), 170px);
+  min-height: 44px;
+  padding: 2px 11px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  text-align: left;
+  line-height: 1.35;
+}
+
+.next-move .move {
+  white-space: nowrap;
+}
+
+.next-move.in-branch {
+  color: var(--branch);
+}
+
+.next-move.on {
+  padding: 1px 10px;
+  border: 2px solid var(--accent);
+}
+
+.next-move.on .move {
+  font-weight: 700;
 }
 
 .row-menu {

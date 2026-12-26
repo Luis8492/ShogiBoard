@@ -2,11 +2,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Move, type Node } from "tsshogi";
 import { JUDGEMENT_LABEL, formatScore } from "../game/evaluation";
 import { current, goto, liveNode, promoteToMain, removeBranch, settings, useRecord } from "../game/store";
-import { lengthAfter, leafOf, nodeData, nodeJudgement, pathTo, siblings } from "../game/tree";
+import { branchStart, leafOf, nodeData, nodeJudgement, pathTo, siblings } from "../game/tree";
 
 /**
- * 表示中の手順を縦に並べ、分岐のある手ではその下に他の候補を並べる。
- * 待ったで戻した手もここに残り、評価値を見比べたりタップで切り替えたりできる。
+ * 表示中の手順だけを縦に並べる。他の手もある手には印を付け、押すと手前の局面に戻って選び直せる。
  */
 export function MoveList() {
   useRecord();
@@ -17,57 +16,47 @@ export function MoveList() {
   const currentId = nodeData(current.value).id;
   useEffect(() => {
     const box = list.current;
-    const row = box?.querySelector<HTMLElement>('[aria-current="true"]');
+    const row = box?.querySelector('[aria-current="true"]')?.closest("li");
     if (!box || !row) return;
     // scrollIntoView はページ全体まで動かしてしまうので、一覧の中だけをスクロールする
+    const height = (li: Element | null) => (li as HTMLElement | null)?.offsetHeight ?? 0;
     const top = row.offsetTop - box.offsetTop;
-    if (top < box.scrollTop + 40 || top > box.scrollTop + box.clientHeight - 80) {
-      box.scrollTop = top - box.clientHeight / 2;
-    }
+    const bottom = top + row.offsetHeight + height(row.nextElementSibling);
+    if (top >= box.scrollTop && bottom <= box.scrollTop + box.clientHeight) return;
+    // 次の手まで見えることを優先し、余れば前の手も見せる
+    box.scrollTop = Math.min(top, Math.max(top - height(row.previousElementSibling), bottom - box.clientHeight));
   }, [currentId, line.length]);
 
   return (
     <ol class="moves" ref={list}>
-      {line.map((node) => {
-        const others = siblings(node).filter((n) => n !== node);
-        return (
-          <li key={nodeData(node).id}>
-            <Row node={node} onMenu={() => setMenu(menu === node ? null : node)} />
-            {menu === node && node.prev && (
-              <div class="row-menu">
-                <button
-                  type="button"
-                  onClick={() => {
-                    promoteToMain(node);
-                    setMenu(null);
-                  }}
-                >
-                  この手順を本譜にする
-                </button>
-                <button
-                  type="button"
-                  class="danger"
-                  onClick={() => {
-                    removeBranch(node);
-                    setMenu(null);
-                  }}
-                >
-                  この手以降を削除
-                </button>
-              </div>
-            )}
-            {others.length > 0 && (
-              <ul class="variations" aria-label={`${node.ply}手目の分岐`}>
-                {others.map((n) => (
-                  <li key={nodeData(n).id}>
-                    <Variation node={n} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        );
-      })}
+      {line.map((node) => (
+        <li key={nodeData(node).id}>
+          <Row node={node} onMenu={() => setMenu(menu === node ? null : node)} />
+          {menu === node && node.prev && (
+            <div class="row-menu">
+              <button
+                type="button"
+                onClick={() => {
+                  promoteToMain(node);
+                  setMenu(null);
+                }}
+              >
+                この手順を本譜にする
+              </button>
+              <button
+                type="button"
+                class="danger"
+                onClick={() => {
+                  removeBranch(node);
+                  setMenu(null);
+                }}
+              >
+                この手以降を削除
+              </button>
+            </div>
+          )}
+        </li>
+      ))}
     </ol>
   );
 }
@@ -75,12 +64,18 @@ export function MoveList() {
 // signals を読むコンポーネントは props が同じだと再描画されない。ノードは破壊的に更新されるので、
 // ノードの中身を表示するものはそれぞれ useRecord() で変更を購読する。
 
-function Score(props: { node: Node }) {
+export function Score(props: { node: Node }) {
   useRecord();
   const line = nodeData(props.node).analysis?.lines[0];
   if (!settings.value.showEval || !(props.node.move instanceof Move || !props.node.prev)) return null;
   return <span class="score">{line ? formatScore(line) : "…"}</span>;
 }
+
+export const ForkIcon = () => (
+  <svg class="fork-icon" viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M4 2v12M4 9c0-3 7-1 7-6" />
+  </svg>
+);
 
 function Badge(props: { node: Node }) {
   useRecord();
@@ -92,8 +87,9 @@ function Badge(props: { node: Node }) {
 function Row(props: { node: Node; onMenu: () => void }) {
   useRecord();
   const { node } = props;
+  const count = siblings(node).length;
   return (
-    <div class={current.value === node ? "row current" : "row"}>
+    <div class={`row${current.value === node ? " current" : ""}${branchStart(node) ? " in-branch" : ""}`}>
       <button
         type="button"
         class="row-main"
@@ -106,27 +102,22 @@ function Row(props: { node: Node; onMenu: () => void }) {
         <Badge node={node} />
         <Score node={node} />
       </button>
+      {node.prev && count > 1 && (
+        <button
+          type="button"
+          class="ways"
+          aria-label={`${node.ply}手目は${count}通り。選び直す`}
+          onClick={() => goto(node.prev!)}
+        >
+          <ForkIcon />
+          {count}
+        </button>
+      )}
       {node.prev && (
         <button type="button" class="row-more" aria-label={`${node.displayText}の操作`} onClick={props.onMenu}>
           ⋯
         </button>
       )}
     </div>
-  );
-}
-
-function Variation(props: { node: Node }) {
-  useRecord();
-  const { node } = props;
-  const rest = lengthAfter(node);
-  return (
-    <button type="button" class="row-main variation" onClick={() => goto(node)}>
-      <span class="fork" aria-hidden="true" />
-      <span class="move">{node.displayText}</span>
-      {rest > 0 && <span class="rest">他{rest}手</span>}
-      {liveNode.value && pathTo(liveNode.value).includes(node) && <span class="badge live">対局中</span>}
-      <Badge node={node} />
-      <Score node={node} />
-    </button>
   );
 }

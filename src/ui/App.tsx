@@ -27,6 +27,7 @@ import {
 } from "../game/store";
 import { isTerminal, nodeData, playerNames } from "../game/tree";
 import { Board } from "./Board";
+import { BranchBar, NextMoves } from "./Branches";
 import { Candidates } from "./Candidates";
 import { type DialogName, Dialogs } from "./dialogs";
 import { EvalGraph } from "./EvalGraph";
@@ -125,7 +126,11 @@ export function App(props: { restored: boolean }) {
                 panels.candidates
               )}
             </section>
-            <section class="panel panel-moves">{panels.moves}</section>
+            <section class="panel panel-moves">
+              <BranchBar />
+              {panels.moves}
+              <NextMoves />
+            </section>
           </div>
         ) : compact ? (
           <button
@@ -165,9 +170,11 @@ export function App(props: { restored: boolean }) {
                 </button>
               )}
             </div>
+            <BranchBar />
             <section class="panel" role="tabpanel">
               {panels[tab]}
             </section>
+            <NextMoves />
           </>
         )}
       </div>

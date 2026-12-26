@@ -55,17 +55,9 @@ export function pathTo(node: Node): Node[] {
   return path.reverse();
 }
 
-/** node の後ろに何手続いているか（最も長い経路） */
-export function lengthAfter(node: Node): number {
-  let max = 0;
-  const stack: Node[] = children(node);
-  while (stack.length) {
-    const n = stack.pop()!;
-    if (n.move instanceof Move) max = Math.max(max, n.ply - node.ply);
-    stack.push(...children(n));
-  }
-  return max;
-}
+/** 本譜（どの局面でも先頭の手を選んだ手順）から外れた最初の手。本譜の上なら null */
+export const branchStart = (node: Node): Node | null =>
+  pathTo(node).find((n) => siblings(n)[0] !== n) ?? null;
 
 /** node より後で分岐選択に従って進んだ末端 */
 export function leafOf(node: Node): Node {
