@@ -3,17 +3,17 @@ import { current, goto, mode, useRecord } from "../game/store";
 import { branchStart, children, nodeData, siblings } from "../game/tree";
 import { ForkIcon, Score } from "./MoveList";
 
-/** 本譜から外れているときに、そのことと戻り方を示す */
+/** 本譜から外れているときに、外れた最初の手と戻り方を示す */
 export function BranchBar() {
   useRecord();
   const start = branchStart(current.value);
   // 対局中は指している手順がすべてなので、本譜へは誘わない
   if (!start || mode.value === "play") return null;
   return (
-    <div class="branch-bar">
+    <div class="branch-bar" role="group" aria-label="分岐を表示中">
       <span>
         <ForkIcon />
-        分岐を表示中（{start.ply}手目から）
+        {start.ply} {start.displayText}
       </span>
       <button type="button" onClick={() => goto(siblings(start)[0])}>
         本譜へ戻る
