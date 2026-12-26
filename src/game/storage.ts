@@ -1,0 +1,74 @@
+import type { SavedTree } from "./tree";
+
+export interface SavedGame {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  /** 一覧表示用 */
+  moves: number;
+  config: { human: "black" | "white"; level: number } | null;
+  /** 対局の途中か（開き直したときに続きから指せるようにする） */
+  playing: boolean;
+  tree: SavedTree;
+}
+
+const STORE = "games";
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+function open(): Promise<IDBDatabase> {
+  dbPromise ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open("shogiboard", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "id" });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbPromise;
+}
+
+async function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, mode);
+    const req = fn(tx.objectStore(STORE));
+    tx.oncomplete = () => resolve(req.result);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export const saveGame = (game: SavedGame) => run("readwrite", (s) => s.put(game));
+export const deleteGame = (id: string) => run("readwrite", (s) => s.delete(id));
+export const loadGame = (id: string) =>
+  run<SavedGame | undefined>("readonly", (s) => s.get(id) as IDBRequest<SavedGame | undefined>);
+
+export async function listGames(): Promise<SavedGame[]> {
+  const games = await run<SavedGame[]>("readonly", (s) => s.getAll() as IDBRequest<SavedGame[]>);
+  return games.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+// ---- 設定（小さいので localStorage） ----
+
+export interface Settings {
+  /** 1局面あたりの解析量（ノード数） */
+  analysisNodes: number;
+  threads: number;
+  showEval: boolean;
+  aiResigns: boolean;
+}
+
+export function loadSettings(defaults: Settings): Settings {
+  try {
+    return { ...defaults, ...JSON.parse(localStorage.getItem("settings") ?? "{}") };
+  } catch {
+    return defaults;
+  }
+}
+
+export function storeSettings(settings: Settings): void {
+  try {
+    localStorage.setItem("settings", JSON.stringify(settings));
+  } catch {
+    // プライベートブラウズなどで保存できなくても、動作には支障がない
+  }
+}
