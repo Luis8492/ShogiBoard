@@ -42,7 +42,7 @@ export interface LoadedEngine {
   terminate: () => void;
 }
 
-export async function loadEngine(threads: number): Promise<LoadedEngine> {
+export async function loadEngine(): Promise<LoadedEngine> {
   const dir = new URL(__ENGINE_DIR__, document.baseURI).href;
   const script = `${dir}yaneuraou.k-p.js`;
   const globals = globalThis as unknown as { YaneuraOu_K_P?: Factory };
@@ -58,19 +58,11 @@ export async function loadEngine(threads: number): Promise<LoadedEngine> {
   });
   await client.init({
     USI_Hash: 32,
-    Threads: threads,
+    // 2以上にすると速くなるが、同じ局面でも読むたびに答えが変わってしまう
+    Threads: 1,
     PvInterval: 0,
     USI_OwnBook: "false",
     ConsiderationMode: "true",
   });
   return { client, terminate: () => module.terminate() };
-}
-
-export function defaultThreads(): number {
-  const cores = navigator.hardwareConcurrency || 2;
-  return cores >= 6 ? 2 : 1;
-}
-
-export function maxThreads(): number {
-  return Math.max(1, Math.min(8, navigator.hardwareConcurrency || 1));
 }

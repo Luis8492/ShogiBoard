@@ -49,7 +49,7 @@ async function play(black: Player, white: Player): Promise<number> {
     const plan = side.plan(ply);
     const pos = moves.length ? `startpos moves ${moves.join(" ")}` : "startpos";
     engine.postMessage(`setoption name SkillLevel value ${side.skill}`);
-    const r = await client.search({ position: pos, sideSign, ...plan, clearHash: true });
+    const r = await client.search({ position: pos, sideSign, ...plan });
     const usi = pickMove(r, plan.temperature, sideSign);
     if (usi === "win") return sideSign === 1 ? 1 : 0;
     const move = position.createMoveByUSI(usi);
@@ -63,7 +63,6 @@ async function play(black: Player, white: Player): Promise<number> {
         sideSign: sideSign === 1 ? -1 : 1,
         multipv: 1,
         go: "nodes 20000",
-        clearHash: true,
       });
       const cp = judge.lines[0]?.cp ?? 0;
       if (Math.abs(cp) > 4000) return cp > 0 ? 1 : 0;

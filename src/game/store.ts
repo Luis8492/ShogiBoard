@@ -13,9 +13,9 @@ import {
   reverseColor,
 } from "tsshogi";
 import { getLevel, pickMove, searchPlan } from "../engine/levels";
-import { type LoadedEngine, defaultThreads, loadEngine } from "../engine/loader";
+import { type LoadedEngine, loadEngine } from "../engine/loader";
 import { type Job, Scheduler } from "../engine/scheduler";
-import type { SearchResult, SearchSnapshot } from "../engine/usi";
+import type { SearchResult } from "../engine/usi";
 import {
   type SavedGame,
   type Settings,
@@ -40,10 +40,6 @@ import {
 } from "./tree";
 
 const ANALYSIS_MULTIPV = 3;
-/** 表示中の局面は、他の局面の何倍まで深く読むか */
-const FOCUS_FACTOR = 10;
-/** 最初に全局面を浅く一巡するときの解析量（通常の何分の1か） */
-const SKIM_DIVISOR = 10;
 /** 弱いレベルは一瞬で指し終わるので、指し手を見失わない程度の間を置く */
 const MIN_THINK_MS = 600;
 const SAVED_PV_LENGTH = 20;
@@ -65,13 +61,11 @@ export const config = signal<MatchConfig | null>(null);
 export const liveNode = signal<Node | null>(null);
 export const flipped = signal(false);
 export const settings = signal<Settings>(
-  loadSettings({ analysisNodes: 1_000_000, threads: defaultThreads(), showEval: true, aiResigns: true }),
+  loadSettings({ analysisNodes: 1_000_000, showEval: true, aiResigns: true }),
 );
 export const engineState = signal<
   { kind: "loading" } | { kind: "ready" } | { kind: "error"; message: string }
 >({ kind: "loading" });
-/** いま解析中の局面 */
-export const analyzing = signal<Node | null>(null);
 
 /** 保存先のID。null の間は自動保存しない。 */
 let gameId: string | null = newId();
@@ -130,7 +124,7 @@ export async function startEngine(): Promise<void> {
     return;
   }
   try {
-    engine = await loadEngine(settings.value.threads);
+    engine = await loadEngine();
     engineState.value = { kind: "ready" };
     scheduler = new Scheduler(engine.client, nextJob, engineFailed);
   } catch (e) {
@@ -147,36 +141,42 @@ function engineFailed(e: unknown): void {
 }
 
 /**
- * いま最優先でやるべき仕事。
- * 相手の指し手 → 表示中の局面 → 残りの局面を浅く一巡 → 残りの局面を深く → 表示中の局面をさらに深く、の順。
- * 浅く一巡しておくことで、長い棋譜を読み込んでもすぐに全体の形勢が見える。
+ * いま最優先でやるべき仕事。相手の指し手 → 表示中の局面 → 未解析の局面、の順。
+ *
+ * どの局面も設定された量だけ読み、読み終えたら時間が余ってもそれ以上は読まない。
+ * 対局中に間に合わなかった局面は未解析のまま残り、対局後に続きを読む。
+ * 浅い仮の答えを先に出すと、後から評価が変わって混乱のもとになるので、そうはしない。
  */
 function nextJob(): Job | null {
   const node = current.peek();
   if (aiTurn.peek() && pendingAi?.node !== node) return aiJob(node);
-  const base = settings.peek().analysisNodes;
-  if (needsAnalysis(node, base)) return analysisJob(node, base);
-  for (const nodes of [base / SKIM_DIVISOR, base]) {
-    const target = nearestUnanalyzed(node, nodes);
-    if (target) return analysisJob(target, nodes);
-  }
-  if (needsAnalysis(node, base * FOCUS_FACTOR)) return analysisJob(node, base * FOCUS_FACTOR);
-  analyzing.value = null;
-  return null;
+  const target = nearestUnanalyzed(node);
+  return target && analysisJob(target, settings.peek().analysisNodes);
 }
 
-const needsAnalysis = (node: Node, nodes: number): boolean =>
-  !isTerminal(node) && (nodeData(node).analysis?.searched ?? 0) < nodes;
+const needsAnalysis = (node: Node): boolean =>
+  !isTerminal(node) &&
+  (nodeData(node).analysis?.searched ?? 0) < settings.value.analysisNodes;
 
 /** 表示中の局面に近いところから遡り、次に残り全部（先の手や分岐）を見る */
-function nearestUnanalyzed(node: Node, nodes: number): Node | null {
-  for (const n of pathTo(node).reverse()) if (needsAnalysis(n, nodes)) return n;
+function nearestUnanalyzed(node: Node): Node | null {
+  for (const n of pathTo(node).reverse()) if (needsAnalysis(n)) return n;
   let found: Node | null = null;
   record.peek().forEach((n) => {
-    if (!found && needsAnalysis(n, nodes)) found = n;
+    if (!found && needsAnalysis(n)) found = n;
   });
   return found;
 }
+
+/** まだ解析が終わっていない局面の数（分岐も含む） */
+export const remaining = computed(() => {
+  rev.value;
+  let count = 0;
+  record.value.forEach((n) => {
+    if (needsAnalysis(n)) count++;
+  });
+  return count;
+});
 
 function analysisJob(node: Node, nodes: number): Job {
   const data = nodeData(node);
@@ -187,35 +187,22 @@ function analysisJob(node: Node, nodes: number): Job {
     multipv: ANALYSIS_MULTIPV,
     go: `nodes ${nodes}`,
     onUpdate: (snapshot) => {
-      if (analyzing.peek() !== node) analyzing.value = node;
-      if (storeAnalysis(node, snapshot, 0)) throttledRender();
+      data.live = snapshot;
+      throttledRender();
     },
     onDone: (result, aborted) => {
-      storeAnalysis(node, result, aborted ? 0 : nodes);
+      if (aborted) return;
+      data.analysis = {
+        depth: result.depth,
+        nodes: result.nodes,
+        lines: result.lines.map((l) => ({ ...l, pv: l.pv.slice(0, SAVED_PV_LENGTH) })),
+        searched: nodes,
+      };
+      delete data.live;
       rev.value++;
       scheduleSave();
     },
   };
-}
-
-function storeAnalysis(node: Node, snapshot: SearchSnapshot, searched: number): boolean {
-  const data = nodeData(node);
-  const old = data.analysis;
-  const better = snapshot.lines.length > 0 && (!old || snapshot.depth >= old.depth);
-  if (better) {
-    data.analysis = {
-      depth: snapshot.depth,
-      nodes: Math.max(snapshot.nodes, old?.nodes ?? 0),
-      lines: snapshot.lines.map((l) => ({ ...l, pv: l.pv.slice(0, SAVED_PV_LENGTH) })),
-      searched: Math.max(searched, old?.searched ?? 0),
-    };
-  } else if (searched) {
-    data.analysis = {
-      ...(old ?? { depth: 0, nodes: 0, lines: [] }),
-      searched: Math.max(searched, old?.searched ?? 0),
-    };
-  }
-  return better;
 }
 
 let renderTimer: ReturnType<typeof setTimeout> | null = null;
@@ -238,7 +225,6 @@ function aiJob(node: Node): Job {
     sideSign,
     multipv: plan.multipv,
     go: plan.go,
-    clearHash: levelId < 10,
     onDone: (result, aborted) => {
       if (aborted || !aiTurn.peek() || current.peek() !== node) return;
       const wait = Math.max(0, MIN_THINK_MS - (Date.now() - startedAt));
@@ -492,11 +478,9 @@ export function resultText(node: Node): string | null {
 // ---- 設定 ----
 
 export function updateSettings(patch: Partial<Settings>): void {
-  const restart = patch.threads !== undefined && patch.threads !== settings.value.threads;
   settings.value = { ...settings.value, ...patch };
   storeSettings(settings.value);
-  if (restart) void startEngine();
-  else scheduler?.poke();
+  scheduler?.poke();
 }
 
 // ---- 保存 ----

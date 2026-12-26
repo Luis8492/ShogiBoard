@@ -208,6 +208,25 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
+.provisional {
+  opacity: 0.5;
+}
+
+.remaining {
+  flex: none;
+  align-self: center;
+  padding: 0 10px;
+  font-size: 11px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-graph .remaining {
+  position: absolute;
+  right: 0;
+  top: 158px;
+}
+
 .result {
   flex: none;
   font-size: 14px;

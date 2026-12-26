@@ -3,7 +3,6 @@ import { Color, Move, reverseColor } from "tsshogi";
 import { formatScore, winRate } from "../game/evaluation";
 import {
   aiTurn,
-  analyzing,
   canTakeBack,
   config,
   current,
@@ -13,6 +12,7 @@ import {
   liveNode,
   mode,
   playMove,
+  remaining,
   resultText,
   returnToLive,
   settings,
@@ -65,7 +65,7 @@ export function App(props: { restored: boolean }) {
   const movable = mode.value === "play" ? (aiTurn.value ? null : human) : node.nextColor;
   const showArrows = isWide ? mode.value === "review" : tab === "candidates";
   const arrows = showArrows
-    ? (nodeData(node).analysis?.lines ?? [])
+    ? ((nodeData(node).analysis ?? nodeData(node).live)?.lines ?? [])
         .slice(0, 3)
         .flatMap((l, order) => (l.pv[0] ? [{ usi: l.pv[0], order }] : []))
     : [];
@@ -94,7 +94,10 @@ export function App(props: { restored: boolean }) {
       <div class="right">
         {isWide ? (
           <div class="panels">
-            <section class="panel panel-graph">{panels.graph}</section>
+            <section class="panel panel-graph">
+              <Remaining />
+              {panels.graph}
+            </section>
             <section class="panel panel-candidates">
               {mode.value === "play" ? (
                 <details>
@@ -121,6 +124,7 @@ export function App(props: { restored: boolean }) {
                   {label}
                 </button>
               ))}
+              <Remaining />
             </div>
             <section class="panel" role="tabpanel">
               {panels[tab]}
@@ -134,12 +138,26 @@ export function App(props: { restored: boolean }) {
   );
 }
 
+/** 未解析の局面数。0になれば全局面が設定どおりの深さで読めている。 */
+function Remaining() {
+  const count = remaining.value;
+  if (!count || engineState.value.kind !== "ready") return null;
+  return (
+    <span class="remaining" title="解析が終わっていない局面の数">
+      解析 残り{count}
+    </span>
+  );
+}
+
 function EvalStrip() {
   useRecord();
   const node = current.value;
   const state = engineState.value;
   const result = resultText(node);
-  const line = nodeData(result && node.prev ? node.prev : node).analysis?.lines[0];
+  const { analysis, live } = nodeData(result && node.prev ? node.prev : node);
+  const line = (analysis ?? live)?.lines[0];
+  // 途中経過は確定した評価と見分けがつくように薄く出す
+  const provisional = !analysis;
   const show = settings.value.showEval;
   const rate = line ? winRate(line.cp) : 0.5;
 
@@ -160,7 +178,7 @@ function EvalStrip() {
       ) : (
         <button
           type="button"
-          class="eval"
+          class={provisional ? "eval provisional" : "eval"}
           aria-label={show ? "評価値を隠す" : "評価値を表示"}
           onClick={() => updateSettings({ showEval: !show })}
         >
@@ -169,7 +187,7 @@ function EvalStrip() {
       )}
       {show && (
         <div
-          class={analyzing.value === node ? "bar busy" : "bar"}
+          class={provisional ? "bar provisional" : "bar"}
           role="img"
           aria-label={`先手勝率 ${Math.round(rate * 100)}%`}
         >

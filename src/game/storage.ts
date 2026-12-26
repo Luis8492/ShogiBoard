@@ -50,9 +50,8 @@ export async function listGames(): Promise<SavedGame[]> {
 // ---- 設定（小さいので localStorage） ----
 
 export interface Settings {
-  /** 1局面あたりの解析量（ノード数） */
+  /** 1局面あたりの解析量（ノード数）。どの局面も必ずこの量だけ読む。 */
   analysisNodes: number;
-  threads: number;
   showEval: boolean;
   aiResigns: boolean;
 }

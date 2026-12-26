@@ -7,7 +7,6 @@ export interface Job {
   sideSign: 1 | -1;
   multipv: number;
   go: string;
-  clearHash?: boolean;
   onUpdate?: (snapshot: SearchSnapshot) => void;
   /** @param aborted 途中で打ち切られたとき true */
   onDone: (result: SearchResult, aborted: boolean) => void;

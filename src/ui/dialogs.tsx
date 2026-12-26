@@ -2,7 +2,6 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Color, InitialPositionSFEN } from "tsshogi";
 import { LEVELS } from "../engine/levels";
-import { maxThreads } from "../engine/loader";
 import { decodeKifFile, importText, toKif } from "../game/formats";
 import { type SavedGame, deleteGame, listGames } from "../game/storage";
 import {
@@ -401,22 +400,9 @@ function SettingsDialog(props: { onClose: () => void }) {
           ))}
         </div>
         <p class="hint">
-          1局面あたり{(s.analysisNodes / 10000).toLocaleString()}万局面を読みます。表示中の局面はその10倍まで読み続けます。
+          どの局面も必ず{(s.analysisNodes / 10000).toLocaleString()}万局面ずつ読みます。同じ局面なら、いつ解析しても同じ答えになります。対局中に間に合わなかった分は、対局後に続けます。
         </p>
       </fieldset>
-      <label class="field">
-        <span class="field-row">
-          使用するCPUスレッド <b>{s.threads}</b>
-        </span>
-        <input
-          type="range"
-          min="1"
-          max={maxThreads()}
-          value={s.threads}
-          onChange={(e) => updateSettings({ threads: Number(e.currentTarget.value) })}
-        />
-        <p class="hint">増やすと速くなりますが、発熱と電池の減りも増えます。</p>
-      </label>
       <label class="check">
         <input
           type="checkbox"

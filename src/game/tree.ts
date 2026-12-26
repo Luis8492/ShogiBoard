@@ -15,9 +15,9 @@ import {
 import type { SearchSnapshot } from "../engine/usi";
 import { type Judgement, judgeMove } from "./evaluation";
 
-/** 局面の解析結果 */
+/** 最後まで終わった解析の結果。途中で打ち切ったものは含めない。 */
 export interface Analysis extends SearchSnapshot {
-  /** 最後まで終わった探索のうち最大の目標ノード数。途中で打ち切ったものは数えない。 */
+  /** 読んだ量の設定値。詰みなどで早く終わると nodes はこれより少なくなる。 */
   searched: number;
 }
 
@@ -25,6 +25,8 @@ export interface Analysis extends SearchSnapshot {
 export interface NodeData {
   id: number;
   analysis?: Analysis;
+  /** 解析の途中経過。画面に出すだけで、悪手の判定や保存には使わない。 */
+  live?: SearchSnapshot;
 }
 
 let nextId = 1;

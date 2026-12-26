@@ -94,8 +94,6 @@ export interface SearchRequest {
   multipv: number;
   /** go コマンドの引数（"nodes 100000" など） */
   go: string;
-  /** 置換表を消してから探索する。弱いレベルが直前の深い解析結果を拾わないようにするため。 */
-  clearHash?: boolean;
   onUpdate?: (snapshot: SearchSnapshot) => void;
 }
 
@@ -135,13 +133,17 @@ export class UsiClient {
     await this.request("isready", "readyok");
   }
 
+  /**
+   * 局面を探索する。毎回ハッシュを消してから始めるので、直前に何を読んでいたかに結果が左右されない。
+   * 1スレッドで動かす限り、同じ局面を同じ量だけ読めば必ず同じ答えになる。
+   */
   async search(req: SearchRequest): Promise<SearchResult> {
     if (this.searching) throw new Error("search is already running");
     this.searching = true;
     this.stopRequested = false;
     try {
       this.port.post(`setoption name MultiPV value ${req.multipv}`);
-      if (req.clearHash) await this.request("isready", "readyok");
+      await this.request("isready", "readyok"); // ハッシュの消去を兼ねる
       const lines: PvLine[] = [];
       let depth = 0;
       let nodes = 0;

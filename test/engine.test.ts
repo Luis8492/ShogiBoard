@@ -129,7 +129,7 @@ describe("Scheduler", () => {
   it("ハッシュ消去を待つ間に打ち切られても、探索が走りっぱなしにならない", async () => {
     const engine = fakeEngine();
     const client = new UsiClient(engine.port);
-    const search = client.search({ position: "x", sideSign: 1, multipv: 1, go: "infinite", clearHash: true });
+    const search = client.search({ position: "x", sideSign: 1, multipv: 1, go: "infinite" });
     client.stop();
     await expect(search).resolves.toMatchObject({ bestmove: "7g7f" });
   });

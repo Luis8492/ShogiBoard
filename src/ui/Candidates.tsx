@@ -1,12 +1,13 @@
 import { formatScore } from "../game/evaluation";
 import { formatPv } from "../game/formats";
-import { addPvBranch, analyzing, current, engineState, useRecord } from "../game/store";
+import { addPvBranch, current, engineState, useRecord } from "../game/store";
 import { isTerminal, nodeData } from "../game/tree";
 
 export function Candidates() {
   useRecord();
   const node = current.value;
-  const analysis = nodeData(node).analysis;
+  const { analysis: done, live } = nodeData(node);
+  const analysis = done ?? live;
   const state = engineState.value;
   if (isTerminal(node)) return <p class="empty">終局しています。前の局面に戻ると候補手を表示します。</p>;
   if (state.kind === "error" && !analysis) return <p class="empty">エンジンが動いていないため解析できません。</p>;
@@ -40,8 +41,7 @@ export function Candidates() {
         })}
       </ol>
       <p class="depth">
-        深さ {analysis.depth}・{formatNodes(analysis.nodes)}局面
-        {analyzing.value === node ? "（解析中）" : ""}
+        深さ {analysis.depth}・{formatNodes(analysis.nodes)}局面{done ? "" : "（解析の途中）"}
       </p>
     </div>
   );
