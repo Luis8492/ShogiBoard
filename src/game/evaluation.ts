@@ -3,6 +3,18 @@ import { MATE_CP, type PvLine } from "../engine/usi";
 /** 評価値を勝率に直す。600はコンピュータ将棋で慣用的に使われる定数。 */
 export const winRate = (cp: number): number => 1 / (1 + Math.exp(-cp / 600));
 
+/** 形勢の表し方。rate: 勝率（%） / score: 評価値 */
+export type EvalUnit = "rate" | "score";
+
+/** 評価値で表すときの端。これより大きい差は振り切れる。 */
+export const SCORE_LIMIT = 2000;
+
+/** 棒やグラフの中での位置。0が後手勝ち、1が先手勝ち。 */
+export const evalPosition = (cp: number, unit: EvalUnit): number =>
+  unit === "rate"
+    ? winRate(cp)
+    : Math.min(1, Math.max(0, (cp + SCORE_LIMIT) / (2 * SCORE_LIMIT)));
+
 export const isMateScore = (cp: number): boolean => Math.abs(cp) > MATE_CP - 1000;
 
 export function formatScore(line: Pick<PvLine, "cp" | "mate">): string {

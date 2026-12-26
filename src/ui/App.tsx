@@ -1,6 +1,6 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Color, Move, reverseColor } from "tsshogi";
-import { formatScore, winRate } from "../game/evaluation";
+import { evalPosition, formatScore, winRate } from "../game/evaluation";
 import {
   aiTurn,
   canTakeBack,
@@ -11,7 +11,9 @@ import {
   goto,
   liveNode,
   mode,
+  movable,
   nodesPerSecond,
+  outcome,
   playMove,
   remaining,
   resultText,
@@ -23,11 +25,12 @@ import {
   updateSettings,
   useRecord,
 } from "../game/store";
-import { nodeData, playerNames } from "../game/tree";
+import { isTerminal, nodeData, playerNames } from "../game/tree";
 import { Board } from "./Board";
 import { Candidates } from "./Candidates";
 import { type DialogName, Dialogs } from "./dialogs";
 import { EvalGraph } from "./EvalGraph";
+import { OUTCOME_GLYPHS } from "./glyphs";
 import { MoveList } from "./MoveList";
 
 type Tab = "moves" | "candidates" | "graph";
@@ -63,7 +66,13 @@ export function App(props: { restored: boolean }) {
   const node = current.value;
   const [black, white] = playerNames(record);
   const human = config.value?.human ?? null;
-  const movable = mode.value === "play" ? (aiTurn.value ? null : human) : node.nextColor;
+  // 投了や詰みは盤上の手ではないので、その前の手を「直前の手」として見せる
+  const shown = isTerminal(node) && node.prev ? node.prev : node;
+  const lastShown = useRef(shown);
+  const advanced = shown.prev !== null && shown.prev === lastShown.current;
+  useLayoutEffect(() => {
+    lastShown.current = shown;
+  }, [shown]);
   const showArrows = isWide ? mode.value === "review" : tab === "candidates";
   const arrows = showArrows
     ? ((nodeData(node).analysis ?? nodeData(node).live)?.lines ?? [])
@@ -83,14 +92,18 @@ export function App(props: { restored: boolean }) {
         <EvalStrip />
         <Board
           position={record.position}
-          lastMove={node.move instanceof Move ? node.move : null}
+          lastMove={shown.move instanceof Move ? shown.move : null}
+          lastMoveId={nodeData(shown).id}
+          advanced={advanced}
           flipped={flipped.value}
-          movable={movable}
+          movable={movable.value}
           arrows={arrows}
           onMove={playMove}
           names={{ [Color.BLACK]: black, [Color.WHITE]: white }}
           thinking={aiTurn.value && human ? reverseColor(human) : null}
-        />
+        >
+          <OutcomeBanner />
+        </Board>
       </div>
       <div class="right">
         {isWide ? (
@@ -153,6 +166,23 @@ function Remaining() {
   );
 }
 
+const OUTCOME_LABEL = { win: "勝利", lose: "敗北", draw: "引き分け" };
+
+function OutcomeBanner() {
+  const o = outcome.value;
+  if (!o) return null;
+  return (
+    <button type="button" class={`outcome ${o.kind}`} onClick={() => (outcome.value = null)}>
+      <span class="outcome-band" role="status">
+        <svg viewBox="-115 -52 230 104" role="img" aria-label={OUTCOME_LABEL[o.kind]}>
+          <path d={OUTCOME_GLYPHS[o.kind]} />
+        </svg>
+        <span>{o.reason}</span>
+      </span>
+    </button>
+  );
+}
+
 function EvalStrip() {
   useRecord();
   const node = current.value;
@@ -162,8 +192,9 @@ function EvalStrip() {
   const line = (analysis ?? live)?.lines[0];
   // 途中経過は確定した評価と見分けがつくように薄く出す
   const provisional = !analysis;
-  const show = settings.value.showEval;
-  const rate = line ? winRate(line.cp) : 0.5;
+  const { showEval: show, evalUnit: unit } = settings.value;
+  const position = line ? evalPosition(line.cp, unit) : 0.5;
+  const percent = line ? Math.round(winRate(line.cp) * 100) : 50;
 
   if (state.kind === "error") {
     return (
@@ -177,28 +208,35 @@ function EvalStrip() {
   }
   return (
     <div class="strip">
-      {result ? (
-        <b class="result">{result}</b>
-      ) : (
+      {result && <b class="result">{result}</b>}
+      {!result && (
         <button
           type="button"
-          class={provisional ? "eval provisional" : "eval"}
+          class="eye"
           aria-label={show ? "評価値を隠す" : "評価値を表示"}
           onClick={() => updateSettings({ showEval: !show })}
         >
-          {!show ? "評価値を表示" : state.kind === "loading" ? "エンジン準備中" : line ? formatScore(line) : "解析中"}
+          <Icon
+            d={`M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12ZM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5${show ? "" : "M4 20 20 4"}`}
+          />
         </button>
       )}
-      {show && (
-        <div
+      {show ? (
+        <button
+          type="button"
           class={provisional ? "bar provisional" : "bar"}
-          role="img"
-          aria-label={`先手勝率 ${Math.round(rate * 100)}%`}
+          aria-label={`${line ? `先手勝率 ${percent}%、評価値 ${formatScore(line)}` : "解析中"}。${unit === "rate" ? "評価値" : "勝率"}の表示に切り替える`}
+          onClick={() => updateSettings({ evalUnit: unit === "rate" ? "score" : "rate" })}
         >
-          <span class="black" style={{ width: `${rate * 100}%` }} />
-          <span class="label black-label">☗{Math.round(rate * 100)}%</span>
-          <span class="label white-label">{100 - Math.round(rate * 100)}%☖</span>
-        </div>
+          <span class="black" style={{ width: `${position * 100}%` }} />
+          <span class="label black-label">☗{line && ` ${unit === "rate" ? `${percent}%` : formatScore(line)}`}</span>
+          {!line && (
+            <span class="label center-label">{state.kind === "loading" ? "エンジン準備中" : "解析中"}</span>
+          )}
+          <span class="label white-label">{line && unit === "rate" && `${100 - percent}% `}☖</span>
+        </button>
+      ) : (
+        <span class="hidden-eval">評価値は非表示</span>
       )}
     </div>
   );
@@ -248,7 +286,7 @@ function Controls(props: { open: (name: DialogName) => void }) {
           待った
         </button>
       )}
-      {!playing && (
+      {!playing && !liveNode.value && (
         <button type="button" class="action" onClick={() => props.open("resume")}>
           ここから対局
         </button>

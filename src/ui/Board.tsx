@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   Color,
   type ImmutablePosition,
@@ -6,8 +6,11 @@ import {
   type PieceType,
   Square,
   handPieceTypes,
+  reverseColor,
 } from "tsshogi";
+import type { ComponentChildren } from "preact";
 import { GLYPHS } from "./glyphs";
+import { LIFT_AND_SNAP, playMotion } from "./motion";
 
 const CELL = 100;
 const TOP = 34;
@@ -48,6 +51,10 @@ export type Selection = { from: Square } | { drop: PieceType } | null;
 export function Board(props: {
   position: ImmutablePosition;
   lastMove: Move | null;
+  /** lastMove を指した局面の識別子 */
+  lastMoveId: number;
+  /** 直前の表示から1手進んだところか。そのときだけ駒の動きを見せる。 */
+  advanced: boolean;
   flipped: boolean;
   /** 操作できる手番。null なら操作不可 */
   movable: Color | null;
@@ -55,8 +62,10 @@ export function Board(props: {
   onMove: (move: Move) => void;
   names: Record<Color, string>;
   thinking: Color | null;
+  /** 盤に重ねて出すもの */
+  children?: ComponentChildren;
 }) {
-  const { position, flipped, movable } = props;
+  const { position, flipped, movable, lastMove } = props;
   const [selection, setSelection] = useState<Selection>(null);
   const [promotion, setPromotion] = useState<Move | null>(null);
 
@@ -137,8 +146,8 @@ export function Board(props: {
           aria-label={`将棋盤 ${position.color === Color.BLACK ? "先手番" : "後手番"}`}
         >
           <rect class="board-wood" width={WIDTH} height={HEIGHT} rx="6" />
-          {props.lastMove && highlight(props.lastMove.to, "hl-last")}
-          {props.lastMove?.from instanceof Square && highlight(props.lastMove.from, "hl-from")}
+          {lastMove && highlight(lastMove.to, "hl-last")}
+          {lastMove?.from instanceof Square && highlight(lastMove.from, "hl-from")}
           {selection && "from" in selection && highlight(selection.from, "hl-selected")}
           <Grid />
           {Array.from({ length: 9 }, (_, i) => {
@@ -156,6 +165,7 @@ export function Board(props: {
             );
           })}
           {position.board.listNonEmptySquares().map((sq) => {
+            if (lastMove?.to.equals(sq)) return null;
             const piece = position.board.at(sq)!;
             const [cx, cy] = center(sq);
             return (
@@ -164,6 +174,16 @@ export function Board(props: {
               </g>
             );
           })}
+          {/* 直前に動いた駒は、他の駒の上を通るように最後に描く */}
+          {lastMove && (
+            <MovedPiece
+              key={props.lastMoveId}
+              move={lastMove}
+              top={top}
+              center={center}
+              animate={props.advanced}
+            />
+          )}
           {targets.map((sq) => {
             const [cx, cy] = center(sq);
             return position.board.at(sq) ? (
@@ -186,9 +206,68 @@ export function Board(props: {
             onCancel={() => setPromotion(null)}
           />
         )}
+        {props.children}
       </div>
       {hand(bottom)}
     </div>
+  );
+}
+
+/** 直前に動いた駒。画面に現れたときに一度だけ、移動元からの動きを見せる。 */
+function MovedPiece(props: {
+  move: Move;
+  top: Color;
+  center: (sq: Square) => [number, number];
+  animate: boolean;
+}) {
+  const { move, top, center } = props;
+  const carrier = useRef<SVGGElement>(null);
+  const [x, y] = center(move.to);
+
+  useLayoutEffect(() => {
+    const el = carrier.current;
+    if (!props.animate || !el || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let offset: [number, number] | null = null;
+    if (move.from instanceof Square) {
+      const [x0, y0] = center(move.from);
+      offset = [x - x0, y - y0];
+    }
+    playMotion(
+      LIFT_AND_SNAP,
+      {
+        carrier: el,
+        shadow: el.querySelector(".piece-shadow")!,
+        piece: el.querySelector(".moved-piece")!,
+        untilLanding: [...el.parentElement!.querySelectorAll(".until-landing")],
+      },
+      offset,
+    );
+  }, []);
+
+  const opposite = move.color === top;
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      {move.capturedPieceType && (
+        <g class="until-landing">
+          <PieceShape type={move.capturedPieceType} color={reverseColor(move.color)} opposite={!opposite} />
+        </g>
+      )}
+      <g ref={carrier}>
+        <path class="piece-shadow" d={PIECE_PATH} />
+        <g class="moved-piece">
+          <PieceShape
+            type={move.promote ? promotedType(move.pieceType) : move.pieceType}
+            color={move.color}
+            opposite={opposite}
+          />
+          {move.promote && (
+            <g class="until-landing">
+              <PieceShape type={move.pieceType} color={move.color} opposite={opposite} />
+            </g>
+          )}
+        </g>
+      </g>
+    </g>
   );
 }
 

@@ -1,6 +1,6 @@
 import { Position, SpecialMoveType } from "tsshogi";
 import { describe, expect, it } from "vitest";
-import { formatScore, judgeMove } from "../src/game/evaluation";
+import { evalPosition, formatScore, judgeMove } from "../src/game/evaluation";
 import { formatPv, importText, toKif } from "../src/game/formats";
 import {
   children,
@@ -148,5 +148,15 @@ describe("棋譜の入出力", () => {
   it("読み筋を日本語にし、直前と同じ地点は「同」にする", () => {
     const record = recordOf("7g7f", "3c3d");
     expect(formatPv(record.current, ["8h2b+", "3a2b"])).toEqual(["☗２二角成", "☖同　銀"]);
+  });
+});
+
+describe("形勢の位置", () => {
+  it("勝率でも評価値でも互角は中央になり、評価値は±2000で振り切れる", () => {
+    expect(evalPosition(0, "rate")).toBe(0.5);
+    expect(evalPosition(0, "score")).toBe(0.5);
+    expect(evalPosition(1000, "score")).toBe(0.75);
+    expect(evalPosition(30000, "score")).toBe(1);
+    expect(evalPosition(-5000, "score")).toBe(0);
   });
 });

@@ -1,15 +1,39 @@
 import { useRef, useState } from "preact/hooks";
 import { Move, type Node } from "tsshogi";
-import { JUDGEMENT_LABEL, formatScore, winRate } from "../game/evaluation";
-import { goto, useRecord } from "../game/store";
+import {
+  type EvalUnit,
+  JUDGEMENT_LABEL,
+  SCORE_LIMIT,
+  evalPosition,
+  formatScore,
+  winRate,
+} from "../game/evaluation";
+import { goto, settings, updateSettings, useRecord } from "../game/store";
 import { children, leafOf, nodeData, nodeJudgement, pathTo } from "../game/tree";
 
 const PAD = { top: 10, right: 12, bottom: 20, left: 42 };
 
-/** 評価値の推移。縦軸は先手勝率なので、大差の局面でグラフが潰れない。 */
+/** 縦軸の目盛り。[位置, ラベル] */
+const SCALE: Record<EvalUnit, [number, string][]> = {
+  rate: [
+    [1, "100%"],
+    [0.5, "50%"],
+    [0, "0%"],
+  ],
+  score: [
+    [1, `+${SCORE_LIMIT}`],
+    [0.75, `+${SCORE_LIMIT / 2}`],
+    [0.5, "0"],
+    [0.25, `−${SCORE_LIMIT / 2}`],
+    [0, `−${SCORE_LIMIT}`],
+  ],
+};
+
+/** 形勢の推移。勝率なら大差の局面でも潰れず、評価値なら互角に近い局面の差が見やすい。 */
 export function EvalGraph(props: { height: number }) {
   const H = props.height;
   const record = useRecord();
+  const unit = settings.value.evalUnit;
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(360);
   const [hover, setHover] = useState<number | null>(null);
@@ -28,7 +52,7 @@ export function EvalGraph(props: { height: number }) {
   const y = (rate: number) => PAD.top + (1 - rate) * (H - PAD.top - PAD.bottom);
   const value = (n: Node) => {
     const l = nodeData(n).analysis?.lines[0];
-    return l ? winRate(l.cp) : null;
+    return l ? evalPosition(l.cp, unit) : null;
   };
 
   const toPath = (nodes: Node[]) => {
@@ -65,16 +89,16 @@ export function EvalGraph(props: { height: number }) {
         width={width}
         height={H}
         role="img"
-        aria-label="先手勝率の推移"
+        aria-label={unit === "rate" ? "先手勝率の推移" : "評価値の推移"}
         onPointerMove={(e) => setHover(plyAt(e))}
         onPointerLeave={() => setHover(null)}
         onClick={(e) => goto(line[plyAt(e)])}
       >
-        {[0, 0.5, 1].map((r) => (
+        {SCALE[unit].map(([r, label]) => (
           <g key={r}>
             <line class={r === 0.5 ? "axis" : "gridline"} x1={PAD.left} x2={width - PAD.right} y1={y(r)} y2={y(r)} />
             <text class="tick" x={PAD.left - 6} y={y(r) + 4} text-anchor="end">
-              {r * 100}%
+              {label}
             </text>
           </g>
         ))}
@@ -150,6 +174,21 @@ function collectFrom(parent: Node, child: Node): Node[][] {
   }
 }
 
+function UnitSwitch() {
+  const unit = settings.value.evalUnit;
+  const option = (value: EvalUnit, label: string) => (
+    <button type="button" aria-pressed={unit === value} onClick={() => updateSettings({ evalUnit: value })}>
+      {label}
+    </button>
+  );
+  return (
+    <span class="unit-switch" role="group" aria-label="縦軸">
+      {option("rate", "勝率")}
+      {option("score", "評価値")}
+    </span>
+  );
+}
+
 function Summary(props: { line: Node[]; hasBranches: boolean }) {
   const rows = (["black", "white"] as const).map((color) => {
     const counts = { best: 0, dubious: 0, mistake: 0, blunder: 0 };
@@ -166,6 +205,7 @@ function Summary(props: { line: Node[]; hasBranches: boolean }) {
   return (
     <>
       <p class="legend">
+        <UnitSwitch />
         <span>
           <i class="key main" />
           表示中の手順

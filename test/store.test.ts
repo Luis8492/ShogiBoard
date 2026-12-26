@@ -107,17 +107,72 @@ describe("対局", () => {
     expect(store.canTakeBack.value).toBe(true);
   });
 
-  it("検討中は相手が指さず、対局に戻ると続きから指せる", async () => {
+  it("前の局面を見ている間は相手が指さず、対局に戻ると続きから指せる", async () => {
     await play("7g7f");
     store.goto(store.record.value.first);
     expect(store.mode.value).toBe("review");
-    await play("2g2f");
-    expect(line()).toEqual(["2g2f"]);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(line()).toEqual([]);
 
     store.returnToLive();
     expect(line()).toEqual(["7g7f", "3c3d"]);
     await play("2g2f");
     expect(line()).toEqual(["7g7f", "3c3d", "2g2f", "8c8d"]);
+  });
+
+  it("前の局面に戻って違う手を指すと、そこから対局が続き、指し直した方が本譜になる", async () => {
+    await play("7g7f");
+    await play("2g2f");
+    const fork = store.record.value.first.next!.next!;
+    store.goto(fork);
+    await play("6g6f");
+    expect(store.mode.value).toBe("play");
+    expect(store.liveNode.value).toBeNull();
+    expect(line()).toEqual(["7g7f", "3c3d", "6g6f", "4c4d"]);
+    expect(children(fork).map(usiOf)).toEqual(["6g6f", "2g2f"]);
+  });
+
+  it("前の局面に戻って同じ手を指すと、棋譜をなぞるだけで対局は変わらない", async () => {
+    await play("7g7f");
+    await play("2g2f");
+    store.goto(store.record.value.first);
+    await play("7g7f");
+    expect(line()).toEqual(["7g7f"]);
+    expect(store.liveNode.value).not.toBeNull();
+    store.step(1);
+    await play("2g2f");
+    store.step(1);
+    // 対局の局面まで進んだら、そのまま対局に戻る
+    expect(store.liveNode.value).toBeNull();
+    expect(store.mode.value).toBe("play");
+    expect(line()).toEqual(["7g7f", "3c3d", "2g2f", "8c8d"]);
+  });
+
+  it("対局の途中では、前の局面でも相手の駒は動かせない", async () => {
+    await play("7g7f");
+    store.goto(store.record.value.first.next!);
+    expect(store.movable.value).toBeNull();
+    await play("8c8d");
+    expect(line()).toEqual(["7g7f"]);
+  });
+
+  it("終局すると勝敗を出し、棋譜を動かすと消える", async () => {
+    await play("9g9f");
+    expect(store.outcome.value).toEqual({ kind: "win", reason: "投了・1手" });
+    store.step(-1);
+    expect(store.outcome.value).toBeNull();
+    // 終局後の検討では両方の駒を動かせる
+    expect(store.movable.value).toBe(Color.WHITE);
+
+    store.newGame({ human: Color.BLACK, level: 5 }, InitialPositionSFEN.STANDARD);
+    store.resign();
+    expect(store.outcome.value?.kind).toBe("lose");
+  });
+
+  it("詰ませたら勝利になる", async () => {
+    store.newGame({ human: Color.BLACK, level: 5 }, "4k4/9/4P4/9/9/9/9/9/4K4 b G 1");
+    await play("G*5b");
+    expect(store.outcome.value).toEqual({ kind: "win", reason: "詰み・1手" });
   });
 
   it("途中の局面から別の対局を始めても、元の本譜は変わらない", async () => {
@@ -190,6 +245,7 @@ describe("解析", () => {
 
   it("検討中は見ている局面を優先し、打ち切った解析は結果として扱わない", async () => {
     await play("7g7f");
+    store.resign();
     await vi.advanceTimersByTimeAsync(10_000);
     store.goto(store.record.value.first);
     store.playMove(store.record.value.position.createMoveByUSI("2g2f")!);

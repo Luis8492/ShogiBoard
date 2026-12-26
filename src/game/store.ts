@@ -3,7 +3,7 @@ import {
   Color,
   JishogiDeclarationResult,
   JishogiDeclarationRule,
-  type Move,
+  Move,
   type Node,
   Position,
   Record as ShogiRecord,
@@ -57,11 +57,13 @@ export const record = signal(new ShogiRecord());
 /** play: 相手AIが応手する / review: 自由に動かせる（AIは指さない） */
 export const mode = signal<"play" | "review">("review");
 export const config = signal<MatchConfig | null>(null);
-/** 対局を中断して検討しているとき、戻る先の局面 */
+/** 対局の途中で前の局面などを見ているとき、対局が進んでいる局面 */
 export const liveNode = signal<Node | null>(null);
 export const flipped = signal(false);
+/** 対局が終わった直後に大きく出す勝敗。閉じるか、次の操作をすると消える。 */
+export const outcome = signal<{ kind: "win" | "lose" | "draw"; reason: string } | null>(null);
 export const settings = signal<Settings>(
-  loadSettings({ analysisNodes: 4_000_000, showEval: true, aiResigns: true }),
+  loadSettings({ analysisNodes: 4_000_000, showEval: true, evalUnit: "rate", aiResigns: true }),
 );
 export const engineState = signal<
   { kind: "loading" } | { kind: "ready" } | { kind: "error"; message: string }
@@ -99,6 +101,7 @@ export const useRecord = (): ShogiRecord => {
 };
 
 function changed(): void {
+  outcome.value = null;
   rev.value++;
   poke();
   scheduleSave();
@@ -359,10 +362,29 @@ function replaceRecord(rec: ShogiRecord, opts: { match: MatchConfig | null; play
   });
 }
 
-/** 盤を触って指した手。対局中は自分の手番でだけ受け付ける。 */
+/** 盤を触って動かせる側。null なら動かせない。 */
+export const movable = computed((): Color | null => {
+  const turn = current.value.nextColor;
+  // 対局中は、前の局面を見ているときも含めて自分の手番だけ。対局していなければ両方動かせる。
+  if (mode.value === "review" && !liveNode.value) return turn;
+  return turn === config.value?.human ? turn : null;
+});
+
+/** 盤を触って指した手 */
 export function playMove(move: Move): void {
-  if (aiTurn.value) return;
-  appendMove(move);
+  if (movable.value !== move.color) return;
+  const live = liveNode.value;
+  if (!live) return appendMove(move);
+
+  const next = pathTo(live).find((n) => n.prev === current.value);
+  if (next?.move instanceof Move && next.move.equals(move)) return goto(next);
+  // 対局の途中で前の局面に戻り、違う手を指した。待ったと同じく、そこから対局を続ける。
+  batch(() => {
+    liveNode.value = null;
+    mode.value = "play";
+    promoting = true;
+    appendMove(move);
+  });
 }
 
 function appendMove(move: Move): void {
@@ -403,6 +425,11 @@ function finish(type: SpecialMoveType): void {
     liveNode.value = null;
     promoting = false;
     changed();
+    const winner = winnerOf(record.value.current);
+    outcome.value = {
+      kind: winner === null ? "draw" : winner === config.value?.human ? "win" : "lose",
+      reason: `${record.value.current.displayText}・${record.value.current.ply - 1}手`,
+    };
   });
 }
 
@@ -444,9 +471,10 @@ export function takeBack(): void {
 
 // ---- 棋譜の移動 ----
 
-/** 対局中に他の局面へ移ると検討モードに入り、「対局に戻る」で元の局面に戻れる */
+/** 対局中に他の局面へ移ると、相手は待つ。元の局面に戻るか、違う手を指すと対局が続く。 */
 export function goto(node: Node): void {
   if (node === record.value.current) return;
+  if (node === liveNode.value) return returnToLive();
   batch(() => {
     if (mode.value === "play") {
       cancelPendingAi();
@@ -519,17 +547,28 @@ export function removeBranch(node: Node): void {
 
 // ---- 終局の表示 ----
 
+const LOSER_TO_MOVE = [
+  SpecialMoveType.RESIGN,
+  SpecialMoveType.MATE,
+  SpecialMoveType.TIMEOUT,
+  SpecialMoveType.FOUL_LOSE,
+];
+const WINNER_TO_MOVE = [SpecialMoveType.FOUL_WIN, SpecialMoveType.ENTERING_OF_KING];
+
+/** 終局した局面の勝者。引き分けや中断なら null */
+function winnerOf(node: Node): Color | null {
+  const { move } = node;
+  if (move instanceof Move || !isKnownSpecialMove(move)) return null;
+  if (LOSER_TO_MOVE.includes(move.type)) return reverseColor(node.nextColor);
+  if (WINNER_TO_MOVE.includes(move.type)) return node.nextColor;
+  return null;
+}
+
 export function resultText(node: Node): string | null {
   if (!isTerminal(node)) return null;
-  const move = node.move as Exclude<Node["move"], Move>;
-  const loserToMove = [SpecialMoveType.RESIGN, SpecialMoveType.MATE, SpecialMoveType.TIMEOUT, SpecialMoveType.FOUL_LOSE];
-  const winnerToMove = [SpecialMoveType.FOUL_WIN, SpecialMoveType.ENTERING_OF_KING];
-  const name = (c: Color) => (c === Color.BLACK ? "先手" : "後手");
-  if (isKnownSpecialMove(move)) {
-    if (loserToMove.includes(move.type)) return `${node.displayText}・${name(reverseColor(node.nextColor))}の勝ち`;
-    if (winnerToMove.includes(move.type)) return `${node.displayText}・${name(node.nextColor)}の勝ち`;
-  }
-  return node.displayText;
+  const winner = winnerOf(node);
+  if (!winner) return node.displayText;
+  return `${node.displayText}・${winner === Color.BLACK ? "先手" : "後手"}の勝ち`;
 }
 
 // ---- 設定 ----
@@ -593,6 +632,7 @@ export function openSaved(game: SavedGame): void {
     mode.value = game.playing && game.config ? "play" : "review";
     liveNode.value = null;
     flipped.value = game.config?.human === Color.WHITE;
+    outcome.value = null;
     rev.value++;
   });
   poke();

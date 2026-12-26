@@ -196,16 +196,28 @@ button:disabled {
   flex: none;
 }
 
-.eval {
+.eye {
   flex: none;
-  min-width: 84px;
-  height: 100%;
-  padding: 0;
+  width: 34px;
+  height: 34px;
+  margin: 0 -4px;
+  padding: 7px;
   border: 0;
   background: none;
-  text-align: left;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+
+.eye svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.hidden-eval {
+  font-size: 13px;
+  color: var(--ink-2);
 }
 
 .provisional {
@@ -234,14 +246,16 @@ button:disabled {
 
 .bar {
   flex: 1;
-  height: 18px;
+  height: 24px;
+  padding: 0;
   position: relative;
   overflow: hidden;
   border-radius: 4px;
   background: var(--white-side);
   border: 1px solid var(--line);
-  font-size: 11px;
-  line-height: 16px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 22px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -255,9 +269,15 @@ button:disabled {
 .bar .label {
   position: absolute;
   top: 0;
-  padding: 0 5px;
+  padding: 0 7px;
+  white-space: nowrap;
   mix-blend-mode: difference;
   color: #fff;
+}
+
+.bar .center-label {
+  inset: 0;
+  text-align: center;
 }
 
 .bar .black-label {
@@ -344,6 +364,57 @@ button:disabled {
 
 .piece-glyph.promoted {
   fill: var(--piece-red);
+}
+
+.piece-shadow {
+  fill: #1d1207;
+  opacity: 0;
+}
+
+/* 動いている間だけ見せるもの（取られる駒、成る前の駒） */
+.until-landing {
+  opacity: 0;
+}
+
+.outcome {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  border: 0;
+  background: none;
+  /* 最後の駒が置かれるのを待ってから出す */
+  animation: outcome 0.35s 0.45s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+.outcome-band {
+  width: 100%;
+  padding: 14px 0 12px;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  background: rgb(20 24 23 / 0.86);
+  color: #f3efe4;
+  font-size: 15px;
+}
+
+.outcome svg {
+  width: 52%;
+  fill: #f3efe4;
+}
+
+.outcome.win svg {
+  fill: #ffcf4a;
+}
+
+@keyframes outcome {
+  from {
+    opacity: 0;
+    transform: scale(1.12);
+  }
 }
 
 .target {
@@ -809,9 +880,33 @@ button:disabled {
   margin: 0;
   padding: 2px 12px 6px;
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
   font-size: 12px;
   color: var(--ink-2);
+}
+
+.unit-switch {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.unit-switch button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.unit-switch button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
 }
 
 .key {
@@ -1185,5 +1280,9 @@ form .field {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+  }
+
+  .outcome {
+    animation: none;
   }
 }
