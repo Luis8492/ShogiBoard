@@ -10,7 +10,7 @@ import {
 } from "tsshogi";
 import type { ComponentChildren } from "preact";
 import { GLYPHS } from "./glyphs";
-import { LIFT_AND_SNAP, playMotion } from "./motion";
+import { pieceStyle, playMotion, shadowStyle } from "./motion";
 
 const CELL = 100;
 const TOP = 34;
@@ -45,6 +45,18 @@ function PieceShape(props: { type: PieceType; color: Color; opposite: boolean })
   );
 }
 
+/** 盤や駒台に置かれた駒。手に持つと浮き上がる。 */
+function RestingPiece(props: { type: PieceType; color: Color; opposite: boolean; held: boolean }) {
+  return (
+    <>
+      <path class="piece-shadow" d={PIECE_PATH} style={props.held ? shadowStyle(1) : undefined} />
+      <g class="liftable" style={props.held ? pieceStyle(1) : undefined}>
+        <PieceShape type={props.type} color={props.color} opposite={props.opposite} />
+      </g>
+    </>
+  );
+}
+
 export type Selection = { from: Square } | { drop: PieceType } | null;
 
 /** 盤と両者の駒台。駒の選択と成りの確認まで受け持ち、確定した手だけを親に渡す。 */
@@ -68,10 +80,13 @@ export function Board(props: {
   const { position, flipped, movable, lastMove } = props;
   const [selection, setSelection] = useState<Selection>(null);
   const [promotion, setPromotion] = useState<Move | null>(null);
+  /** 手に持った駒を指したところか。浮いた状態から動きをつなげるために使う。 */
+  const heldMove = useRef(false);
 
   // 局面が変わったら選択を解除する
   const sfen = position.sfen;
   useEffect(() => {
+    heldMove.current = false;
     setSelection(null);
     setPromotion(null);
   }, [sfen, movable]);
@@ -84,6 +99,11 @@ export function Board(props: {
 
   const targets = movable && selection ? legalTargets(position, selection) : [];
 
+  const play = (move: Move) => {
+    heldMove.current = true;
+    props.onMove(move);
+  };
+
   const tapSquare = (sq: Square) => {
     if (!movable) return;
     if (selection && targets.some((t) => t.equals(sq))) {
@@ -92,7 +112,7 @@ export function Board(props: {
       const promoted = move.withPromote();
       const canPromote = move.from instanceof Square && position.isValidMove(promoted);
       if (plain && canPromote) setPromotion(move);
-      else props.onMove(canPromote ? promoted : move);
+      else play(canPromote ? promoted : move);
       return;
     }
     const piece = position.board.at(sq);
@@ -170,7 +190,12 @@ export function Board(props: {
             const [cx, cy] = center(sq);
             return (
               <g key={sq.index} transform={`translate(${cx} ${cy})`}>
-                <PieceShape type={piece.type} color={piece.color} opposite={piece.color === top} />
+                <RestingPiece
+                  type={piece.type}
+                  color={piece.color}
+                  opposite={piece.color === top}
+                  held={selection !== null && "from" in selection && selection.from.equals(sq)}
+                />
               </g>
             );
           })}
@@ -182,6 +207,7 @@ export function Board(props: {
               top={top}
               center={center}
               animate={props.advanced}
+              held={heldMove.current}
             />
           )}
           {targets.map((sq) => {
@@ -202,7 +228,7 @@ export function Board(props: {
             move={promotion}
             center={center(promotion.to)}
             opposite={promotion.color === top}
-            onChoose={props.onMove}
+            onChoose={play}
             onCancel={() => setPromotion(null)}
           />
         )}
@@ -219,6 +245,7 @@ function MovedPiece(props: {
   top: Color;
   center: (sq: Square) => [number, number];
   animate: boolean;
+  held: boolean;
 }) {
   const { move, top, center } = props;
   const carrier = useRef<SVGGElement>(null);
@@ -233,7 +260,6 @@ function MovedPiece(props: {
       offset = [x - x0, y - y0];
     }
     playMotion(
-      LIFT_AND_SNAP,
       {
         carrier: el,
         shadow: el.querySelector(".piece-shadow")!,
@@ -241,6 +267,7 @@ function MovedPiece(props: {
         untilLanding: [...el.parentElement!.querySelectorAll(".until-landing")],
       },
       offset,
+      props.held,
     );
   }, []);
 
@@ -412,7 +439,12 @@ function Hand(props: {
               onClick={() => props.onSelect(type)}
             >
               <svg viewBox="-50 -52 100 104" aria-hidden="true">
-                <PieceShape type={type} color={props.color} opposite={false} />
+                <RestingPiece
+                  type={type}
+                  color={props.color}
+                  opposite={false}
+                  held={props.selected === type}
+                />
               </svg>
               {n > 1 && <span class="count">{n}</span>}
             </button>

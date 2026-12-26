@@ -371,6 +371,13 @@ button:disabled {
   opacity: 0;
 }
 
+.liftable,
+.piece-shadow {
+  transition:
+    transform 0.12s ease-out,
+    opacity 0.12s ease-out;
+}
+
 /* 動いている間だけ見せるもの（取られる駒、成る前の駒） */
 .until-landing {
   opacity: 0;
@@ -533,6 +540,7 @@ button:disabled {
 
 .hand-piece svg {
   display: block;
+  overflow: visible;
   width: 100%;
   height: 100%;
 }
