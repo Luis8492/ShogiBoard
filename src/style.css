@@ -129,7 +129,8 @@ button:disabled {
 
 .compact .right {
   flex: none;
-  min-height: 0;
+  position: relative;
+  min-height: 48px;
   border: 0;
   background: none;
 }
@@ -153,6 +154,71 @@ button:disabled {
   min-height: 0;
   overflow-y: auto;
   position: relative;
+}
+
+.dock,
+.overlay {
+  display: flex;
+  flex-direction: column;
+}
+
+.dock {
+  flex: 1;
+  min-height: 0;
+}
+
+/* 盤に重ねて開く欄。下の盤が見える程度に透かし、文字は駒と重なっても読めるよう地色で縁取る */
+.overlay {
+  --ink-2: color-mix(in srgb, var(--ink) 80%, var(--surface));
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+  height: 62dvh;
+  overflow: hidden;
+  border-top: 1px solid var(--line);
+  border-radius: 14px 14px 0 0;
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  text-shadow:
+    0 0 2px var(--surface),
+    0 0 3px var(--surface),
+    0 0 5px var(--surface),
+    0 0 7px var(--surface);
+  box-shadow: 0 -4px 20px rgb(0 0 0 / 0.3);
+  animation: overlay 0.2s ease-out;
+}
+
+.overlay .tabs {
+  background: var(--surface);
+}
+
+.overlay .rank {
+  text-shadow: none;
+}
+
+.overlay .row.current {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.overlay .row.in-branch {
+  background: color-mix(in srgb, var(--branch) 5%, transparent);
+}
+
+.overlay .row.in-branch.current {
+  background: color-mix(in srgb, var(--branch) 18%, transparent);
+}
+
+.overlay .branch-bar {
+  background: color-mix(in srgb, var(--branch) 12%, transparent);
+}
+
+.overlay .next-moves {
+  background: none;
+}
+
+@keyframes overlay {
+  from {
+    transform: translateY(100%);
+  }
 }
 
 .app.wide {
@@ -647,35 +713,73 @@ button:disabled {
 .tabs {
   flex: none;
   display: flex;
+  touch-action: none;
   border-bottom: 1px solid var(--line);
 }
 
-/* 対局中に棋譜などを畳んだ1行。押すと開く。 */
+/* 棋譜などを畳んだ1行 */
 .peek {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: stretch;
   height: 44px;
   margin: 0 6px 4px;
-  padding: 0 10px 0 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
-  font-size: 15px;
+  overflow: hidden;
   white-space: nowrap;
+}
+
+.peek-move,
+.peek-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+}
+
+.peek-move {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0 0 14px;
+}
+
+.peek-move.in-branch {
+  color: var(--branch);
+  font-weight: 700;
+}
+
+.peek-open {
+  flex: none;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--ink-2);
 }
 
 .peek .remaining {
   padding: 0;
 }
 
-.peek-label {
-  margin-left: auto;
-  font-size: 13px;
-  color: var(--ink-2);
+.peek .back-to-main {
+  align-self: center;
 }
 
-.peek svg,
+.peek .next-moves {
+  flex: 1;
+  min-width: 0;
+  padding: 3px;
+  gap: 6px;
+  border: 0;
+  background: none;
+  scrollbar-width: none;
+}
+
+.peek .next-move {
+  min-height: 0;
+}
+
+.peek-open svg,
 .fold svg {
   flex: none;
   width: 20px;
@@ -844,31 +948,34 @@ button:disabled {
   gap: 6px;
 }
 
-.branch-bar button {
+.back-to-main {
+  flex: none;
   min-height: 30px;
   padding: 0 12px;
   border: 1px solid var(--branch);
   border-radius: 8px;
   background: var(--surface);
+  color: var(--branch);
+  font-size: 13px;
   font-weight: 700;
 }
 
-/* 棋譜の欄が低い画面では、帯をタブの行に収めて、棋譜の見える行を減らさない */
+/* 盤の下に並べる欄が低い画面では、帯をタブの行に収めて、中身の高さを減らさない */
 @media (max-height: 800px) and (max-width: 899px) {
-  .tabs:has(+ .branch-bar) {
+  .dock .tabs:has(+ .branch-bar) {
     padding-right: 108px;
   }
 
-  .tabs:has(+ .branch-bar) .remaining,
-  .branch-bar span {
+  .dock .tabs:has(+ .branch-bar) .remaining,
+  .dock .branch-bar span {
     display: none;
   }
 
-  .right {
+  .dock {
     position: relative;
   }
 
-  .branch-bar {
+  .dock .branch-bar {
     position: absolute;
     top: 0;
     right: 0;
@@ -1517,7 +1624,8 @@ form .field {
     transition: none !important;
   }
 
-  .outcome {
+  .outcome,
+  .overlay {
     animation: none;
   }
 }

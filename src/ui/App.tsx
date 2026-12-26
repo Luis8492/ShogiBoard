@@ -27,12 +27,12 @@ import {
 } from "../game/store";
 import { isTerminal, nodeData, playerNames } from "../game/tree";
 import { Board } from "./Board";
-import { BranchBar, NextMoves } from "./Branches";
+import { BackToMain, BranchBar, NextMoves, atFork, offMain } from "./Branches";
 import { Candidates } from "./Candidates";
 import { type DialogName, Dialogs } from "./dialogs";
 import { EvalGraph } from "./EvalGraph";
 import { OUTCOME_GLYPHS } from "./glyphs";
-import { MoveList } from "./MoveList";
+import { ForkIcon, MoveList } from "./MoveList";
 
 type Tab = "moves" | "candidates" | "graph";
 const TABS: [Tab, string][] = [
@@ -46,6 +46,7 @@ const wide = matchMedia("(min-width: 900px)");
 export function App(props: { restored: boolean }) {
   const record = useRecord();
   const [tab, setTab] = useState<Tab>("moves");
+  const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<DialogName>(props.restored ? null : "new");
   const [isWide, setWide] = useState(wide.matches);
 
@@ -74,10 +75,17 @@ export function App(props: { restored: boolean }) {
   useLayoutEffect(() => {
     lastShown.current = shown;
   }, [shown]);
-  // 対局中（途中で前の局面を見ているときも含む）は棋譜などを1行に畳み、盤と駒台を広く取る
-  const inGame = mode.value === "play" || liveNode.value !== null;
-  const compact = !isWide && inGame && !settings.value.showPanel;
-  const showArrows = isWide ? mode.value === "review" : !compact && tab === "candidates";
+  // スマホでは棋譜などを1行に畳み、盤を広く取る。棋譜と候補手は盤に重ねて開き、
+  // 盤の動きと見比べるグラフだけは盤の下に並べる
+  const docked = open && tab === "graph";
+  const playing = mode.value === "play";
+  useEffect(() => {
+    // 対局を始めたとき・対局に戻ったときは、指せるように盤を空ける
+    if (playing && tab !== "graph") setOpen(false);
+  }, [playing, record]);
+  // 検討中は、候補手を畳んでも矢印を残し、隠れていない盤で確かめられるようにする
+  const inGame = playing || liveNode.value !== null;
+  const showArrows = isWide ? mode.value === "review" : tab === "candidates" && (open || !inGame);
   const arrows = showArrows
     ? ((nodeData(node).analysis ?? nodeData(node).live)?.lines ?? [])
         .slice(0, 3)
@@ -91,7 +99,7 @@ export function App(props: { restored: boolean }) {
   };
 
   return (
-    <main class={isWide ? "app wide" : compact ? "app compact" : "app"}>
+    <main class={isWide ? "app wide" : docked ? "app" : "app compact"}>
       <div class="left">
         <EvalStrip />
         <Board
@@ -132,55 +140,87 @@ export function App(props: { restored: boolean }) {
               <NextMoves />
             </section>
           </div>
-        ) : compact ? (
-          <button
-            type="button"
-            class="peek"
-            aria-expanded="false"
-            onClick={() => updateSettings({ showPanel: true })}
-          >
-            <span>{shown.ply ? `${shown.ply} ${shown.displayText}` : "開始局面"}</span>
-            <Remaining />
-            <span class="peek-label">棋譜・グラフ</span>
-            <Icon d="M6 15l6-6 6 6" />
-          </button>
-        ) : (
-          <>
-            <div class="tabs" role="tablist">
-              {TABS.map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === id}
-                  onClick={() => setTab(id)}
-                >
-                  {label}
-                </button>
-              ))}
-              <Remaining />
-              {inGame && (
-                <button
-                  type="button"
-                  class="fold"
-                  aria-label="棋譜・グラフを畳む"
-                  onClick={() => updateSettings({ showPanel: false })}
-                >
-                  <Icon d="M6 9l6 6 6-6" />
-                </button>
-              )}
-            </div>
+        ) : open ? (
+          <div class={docked ? "dock" : "overlay"}>
+            <Tabs tab={tab} onSelect={setTab} onFold={() => setOpen(false)} />
             <BranchBar />
             <section class="panel" role="tabpanel">
               {panels[tab]}
             </section>
             <NextMoves />
-          </>
+          </div>
+        ) : (
+          <Peek label={shown.ply ? `${shown.ply} ${shown.displayText}` : "開始局面"} onOpen={() => setOpen(true)} />
         )}
       </div>
       <Controls open={setDialog} />
       <Dialogs name={dialog} open={setDialog} />
     </main>
+  );
+}
+
+/** 棋譜などを畳んだ1行。開かなくても、分かれ目では次の手を選べ、分岐からは本譜へ戻れる。 */
+function Peek(props: { label: string; onOpen: () => void }) {
+  useRecord();
+  const branch = offMain();
+  const fork = atFork();
+  const plain = !fork && !branch;
+  return (
+    <div class="peek">
+      {fork ? (
+        <NextMoves />
+      ) : (
+        <button type="button" class={branch ? "peek-move in-branch" : "peek-move"} onClick={props.onOpen}>
+          {branch && <ForkIcon />}
+          {props.label}
+          {plain && <Remaining />}
+        </button>
+      )}
+      {!fork && branch && <BackToMain start={branch} />}
+      <button
+        type="button"
+        class="peek-open"
+        aria-expanded="false"
+        aria-label="棋譜・グラフを開く"
+        onClick={props.onOpen}
+      >
+        {plain && "棋譜・グラフ"}
+        <Icon d="M6 15l6-6 6 6" />
+      </button>
+    </div>
+  );
+}
+
+const SWIPE_TO_FOLD = 40;
+
+/** 開いているときの見出し。下へなぞっても畳める。 */
+function Tabs(props: { tab: Tab; onSelect: (tab: Tab) => void; onFold: () => void }) {
+  const from = useRef(0);
+  return (
+    <div
+      class="tabs"
+      role="tablist"
+      onPointerDown={(e) => (from.current = e.clientY)}
+      onPointerMove={(e) => {
+        if (e.buttons && e.clientY - from.current > SWIPE_TO_FOLD) props.onFold();
+      }}
+    >
+      {TABS.map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={props.tab === id}
+          onClick={() => props.onSelect(id)}
+        >
+          {label}
+        </button>
+      ))}
+      <Remaining />
+      <button type="button" class="fold" aria-label="棋譜・グラフを畳む" onClick={props.onFold}>
+        <Icon d="M6 9l6 6 6-6" />
+      </button>
+    </div>
   );
 }
 

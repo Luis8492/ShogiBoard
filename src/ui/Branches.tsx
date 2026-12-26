@@ -1,23 +1,35 @@
 import { useEffect, useRef } from "preact/hooks";
+import type { Node } from "tsshogi";
 import { current, goto, mode, useRecord } from "../game/store";
 import { branchStart, children, nodeData, siblings } from "../game/tree";
 import { ForkIcon, Score } from "./MoveList";
 
+/** 表示中の手順が本譜から外れた最初の手。対局中は指している手順がすべてなので、本譜へは誘わない */
+export const offMain = () => (mode.value === "play" ? null : branchStart(current.value));
+
+/** 次の手が分かれ、どれへ進むかを選べる局面か */
+export const atFork = () => mode.value !== "play" && children(current.value).length > 1;
+
+export function BackToMain(props: { start: Node }) {
+  return (
+    <button type="button" class="back-to-main" onClick={() => goto(siblings(props.start)[0])}>
+      本譜へ戻る
+    </button>
+  );
+}
+
 /** 本譜から外れているときに、外れた最初の手と戻り方を示す */
 export function BranchBar() {
   useRecord();
-  const start = branchStart(current.value);
-  // 対局中は指している手順がすべてなので、本譜へは誘わない
-  if (!start || mode.value === "play") return null;
+  const start = offMain();
+  if (!start) return null;
   return (
     <div class="branch-bar" role="group" aria-label="分岐を表示中">
       <span>
         <ForkIcon />
         {start.ply} {start.displayText}
       </span>
-      <button type="button" onClick={() => goto(siblings(start)[0])}>
-        本譜へ戻る
-      </button>
+      <BackToMain start={start} />
     </div>
   );
 }
@@ -42,7 +54,7 @@ export function NextMoves() {
     }
   }, [activeId, kids.length]);
 
-  if (kids.length < 2 || mode.value === "play") return null;
+  if (!atFork()) return null;
   return (
     <div key={nodeData(node).id} class="next-moves" role="group" aria-label={`${node.ply + 1}手目を選ぶ`} ref={list}>
       {kids.map((k) => {

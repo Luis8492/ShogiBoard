@@ -56,7 +56,6 @@ export interface Settings {
   showEval: boolean;
   evalUnit: EvalUnit;
   /** 対局中も棋譜やグラフの欄を開いておくか */
-  showPanel: boolean;
   aiResigns: boolean;
 }
 
