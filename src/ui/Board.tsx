@@ -36,10 +36,10 @@ export interface Arrow {
  * 全部同じ大きさにすると、マスが均一に埋まって盤が窮屈に見える。
  */
 const SIZE: Record<string, { piece: number; glyph: number }> = {
-  king: { piece: 1.05, glyph: 0.6 },
+  king: { piece: 1.05, glyph: 0.56 },
   // 画数の多い字は同じ寸法でも大きく見えるので、控えめにする
   rook: { piece: 1.03, glyph: 0.55 },
-  bishop: { piece: 1.03, glyph: 0.55 },
+  bishop: { piece: 1.03, glyph: 0.568 },
   gold: { piece: 0.98, glyph: 0.545 },
   silver: { piece: 0.98, glyph: 0.535 },
   knight: { piece: 0.94, glyph: 0.55 },
