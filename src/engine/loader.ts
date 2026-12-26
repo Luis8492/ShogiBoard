@@ -16,7 +16,7 @@ const INITIAL_PAGES = 1408; // エンジンのビルド時設定（88MiB）と�
  * エンジンの既定値（4GiB）のままだとiPhoneで起動できない。
  */
 function allocateMemory(): WebAssembly.Memory {
-  let maximum = 16384; // 1GiB
+  let maximum = 8192; // 512MiB。実際に使うのは1つあたり150MiB前後
   for (;;) {
     try {
       return new WebAssembly.Memory({ initial: INITIAL_PAGES, maximum, shared: true });
@@ -42,7 +42,8 @@ export interface LoadedEngine {
   terminate: () => void;
 }
 
-export async function loadEngine(): Promise<LoadedEngine> {
+/** @param hashMb ハッシュの大きさ（MiB） */
+export async function loadEngine(hashMb: number): Promise<LoadedEngine> {
   const dir = new URL(__ENGINE_DIR__, document.baseURI).href;
   const script = `${dir}yaneuraou.k-p.js`;
   const globals = globalThis as unknown as { YaneuraOu_K_P?: Factory };
@@ -57,8 +58,8 @@ export async function loadEngine(): Promise<LoadedEngine> {
     onLine: (listener) => module.addMessageListener(listener),
   });
   await client.init({
-    USI_Hash: 32,
-    // 2以上にすると速くなるが、同じ局面でも読むたびに答えが変わってしまう
+    USI_Hash: hashMb,
+    // 対局用と解析用を同時に動かすので、1つにつき1スレッドにとどめる
     Threads: 1,
     PvInterval: 0,
     USI_OwnBook: "false",

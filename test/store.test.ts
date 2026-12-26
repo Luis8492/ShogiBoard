@@ -10,7 +10,7 @@ const replies: Record<string, string> = {};
 
 /** 解析に回された局面（手順）の記録 */
 const analyzed: string[] = [];
-const ANALYSIS = "go nodes 1000000";
+const ANALYSIS = "go nodes 4000000";
 const ANALYSIS_MS = 1000;
 
 // 実物のエンジンの代わりに、台本どおりに指す偽エンジンを使う。応手は即答し、解析には1秒かかる。
@@ -158,7 +158,7 @@ describe("解析", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(store.mode.value).toBe("play");
     expect(store.remaining.value).toBe(0);
-    for (const n of nodes()) expect(nodeData(n).analysis?.searched).toBe(1_000_000);
+    for (const n of nodes()) expect(nodeData(n).analysis?.searched).toBe(4_000_000);
   });
 
   it("時間が余っても、解析済みの局面を読み直さない", async () => {
@@ -176,23 +176,45 @@ describe("解析", () => {
     expect(store.remaining.value).toBeGreaterThan(0);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(store.remaining.value).toBe(0);
-    for (const n of nodes()) expect(nodeData(n).analysis?.searched).toBe(1_000_000);
+    for (const n of nodes()) expect(nodeData(n).analysis?.searched).toBe(4_000_000);
   });
 
-  it("途中で打ち切った解析は、結果として扱わない", async () => {
+  it("対局中に手が進んでも、読みかけの解析を打ち切らずに最後まで読む", async () => {
     await vi.advanceTimersByTimeAsync(300);
     const start = store.current.value;
-    expect(nodeData(start).live?.lines).toHaveLength(1);
     store.playMove(store.record.value.position.createMoveByUSI("7g7f")!);
+    await vi.advanceTimersByTimeAsync(700);
+    expect(nodeData(start).analysis?.searched).toBe(4_000_000);
+    expect(analyzed.filter((m) => m === "")).toHaveLength(1);
+  });
+
+  it("検討中は見ている局面を優先し、打ち切った解析は結果として扱わない", async () => {
+    await play("7g7f");
+    await vi.advanceTimersByTimeAsync(10_000);
+    store.goto(store.record.value.first);
+    store.playMove(store.record.value.position.createMoveByUSI("2g2f")!);
+    const left = store.current.value;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(nodeData(left).live?.lines).toHaveLength(1);
+    store.playMove(store.record.value.position.createMoveByUSI("8c8d")!);
     await vi.advanceTimersByTimeAsync(100);
-    expect(nodeData(start).analysis).toBeUndefined();
+    expect(nodeData(left).analysis).toBeUndefined();
+    expect(analyzed.at(-1)).toBe("2g2f 8c8d");
+  });
+
+  it("新しい対局を始めたら、前の棋譜の解析はやめる", async () => {
+    await vi.advanceTimersByTimeAsync(300);
+    store.newGame({ human: Color.WHITE, level: 5 }, InitialPositionSFEN.HANDICAP_ROOK);
+    const before = analyzed.length;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(analyzed.length).toBe(before + 1);
   });
 
   it("解析を深くすると、浅かった局面を読み直す", async () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(store.remaining.value).toBe(0);
-    store.updateSettings({ analysisNodes: 4_000_000 });
+    store.updateSettings({ analysisNodes: 12_000_000 });
     expect(store.remaining.value).toBe(1);
-    store.updateSettings({ analysisNodes: 1_000_000 });
+    store.updateSettings({ analysisNodes: 4_000_000 });
   });
 });

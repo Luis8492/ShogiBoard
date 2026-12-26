@@ -11,6 +11,7 @@ import {
   goto,
   liveNode,
   mode,
+  nodesPerSecond,
   playMove,
   remaining,
   resultText,
@@ -142,9 +143,12 @@ export function App(props: { restored: boolean }) {
 function Remaining() {
   const count = remaining.value;
   if (!count || engineState.value.kind !== "ready") return null;
+  const speed = nodesPerSecond.value;
+  const seconds = speed && (count * settings.value.analysisNodes) / speed;
   return (
     <span class="remaining" title="解析が終わっていない局面の数">
-      解析 残り{count}
+      残り{count}局面
+      {seconds !== null && (seconds < 60 ? `・${Math.ceil(seconds)}秒` : `・${Math.round(seconds / 60)}分`)}
     </span>
   );
 }

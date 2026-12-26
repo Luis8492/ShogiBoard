@@ -61,7 +61,7 @@ export const config = signal<MatchConfig | null>(null);
 export const liveNode = signal<Node | null>(null);
 export const flipped = signal(false);
 export const settings = signal<Settings>(
-  loadSettings({ analysisNodes: 1_000_000, showEval: true, aiResigns: true }),
+  loadSettings({ analysisNodes: 4_000_000, showEval: true, aiResigns: true }),
 );
 export const engineState = signal<
   { kind: "loading" } | { kind: "ready" } | { kind: "error"; message: string }
@@ -100,20 +100,32 @@ export const useRecord = (): ShogiRecord => {
 
 function changed(): void {
   rev.value++;
-  scheduler?.poke();
+  poke();
   scheduleSave();
 }
 
 // ---- エンジン ----
 
-let engine: LoadedEngine | null = null;
-let scheduler: Scheduler | null = null;
+const ANALYSIS_HASH_MB = 32;
+const PLAYER_HASH_MB = 8;
 
+let engines: LoadedEngine[] = [];
+let schedulers: Scheduler[] = [];
+
+function poke(): void {
+  for (const s of schedulers) s.poke();
+}
+
+/**
+ * 解析用と対局用に、エンジンを別々に動かす。
+ * 1つを使い回すと、指すたびに解析が打ち切られてそれまでの読みが無駄になり、対局中に解析が進まない。
+ */
 export async function startEngine(): Promise<void> {
-  scheduler?.close();
-  engine?.terminate();
-  scheduler = null;
-  engine = null;
+  for (const s of schedulers) s.close();
+  for (const e of engines) e.terminate();
+  schedulers = [];
+  engines = [];
+  analyzingNode = null;
   cancelPendingAi();
   engineState.value = { kind: "loading" };
   if (!globalThis.crossOriginIsolated) {
@@ -124,9 +136,23 @@ export async function startEngine(): Promise<void> {
     return;
   }
   try {
-    engine = await loadEngine();
+    const analyst = await loadEngine(ANALYSIS_HASH_MB);
+    engines = [analyst];
+    let player: LoadedEngine | null = null;
+    try {
+      player = await loadEngine(PLAYER_HASH_MB);
+      engines.push(player);
+    } catch (e) {
+      // メモリの少ない端末では2つ目を確保できないことがある。遅くはなるが、1つで両方をこなす。
+      console.warn("対局用のエンジンを起動できないため、解析用と兼用します", e);
+    }
     engineState.value = { kind: "ready" };
-    scheduler = new Scheduler(engine.client, nextJob, engineFailed);
+    schedulers = player
+      ? [
+          new Scheduler(player.client, nextAiJob, engineFailed),
+          new Scheduler(analyst.client, nextAnalysisJob, engineFailed),
+        ]
+      : [new Scheduler(analyst.client, () => nextAiJob() ?? nextAnalysisJob(), engineFailed)];
   } catch (e) {
     engineFailed(e);
   }
@@ -140,17 +166,27 @@ function engineFailed(e: unknown): void {
   };
 }
 
+function nextAiJob(): Job | null {
+  const node = current.peek();
+  return aiTurn.peek() && pendingAi?.node !== node ? aiJob(node) : null;
+}
+
+/** 解析を始めて、まだ終わっていない局面 */
+let analyzingNode: Node | null = null;
+
 /**
- * いま最優先でやるべき仕事。相手の指し手 → 表示中の局面 → 未解析の局面、の順。
+ * 次に解析する局面。表示中の局面 → そこから遡った局面 → 残り、の順。
  *
  * どの局面も設定された量だけ読み、読み終えたら時間が余ってもそれ以上は読まない。
  * 対局中に間に合わなかった局面は未解析のまま残り、対局後に続きを読む。
  * 浅い仮の答えを先に出すと、後から評価が変わって混乱のもとになるので、そうはしない。
  */
-function nextJob(): Job | null {
+function nextAnalysisJob(): Job | null {
   const node = current.peek();
-  if (aiTurn.peek() && pendingAi?.node !== node) return aiJob(node);
-  const target = nearestUnanalyzed(node);
+  // 対局中は、手が進んでも読みかけの局面を最後まで読む。検討中は、見ている局面を優先する。
+  const unfinished =
+    mode.peek() === "play" && analyzingNode && needsAnalysis(analyzingNode) ? analyzingNode : null;
+  const target = unfinished ?? nearestUnanalyzed(node);
   return target && analysisJob(target, settings.peek().analysisNodes);
 }
 
@@ -178,20 +214,37 @@ export const remaining = computed(() => {
   return count;
 });
 
+/** この端末が1秒間に読む局面数。所要時間の目安を出すために使う。 */
+export const nodesPerSecond = signal<number | null>(null);
+
 function analysisJob(node: Node, nodes: number): Job {
   const data = nodeData(node);
+  let startedAt = 0;
   return {
     key: `analyze:${data.id}:${nodes}`,
     position: enginePosition(record.peek(), node),
     sideSign: signOf(node.nextColor),
     multipv: ANALYSIS_MULTIPV,
     go: `nodes ${nodes}`,
+    // ハッシュは消さない。隣の局面の読みを引き継ぐと、同じ量でも1手ほど深く読める
+    onStart: () => {
+      analyzingNode = node;
+      startedAt = performance.now();
+    },
     onUpdate: (snapshot) => {
       data.live = snapshot;
       throttledRender();
     },
     onDone: (result, aborted) => {
       if (aborted) return;
+      analyzingNode = null;
+      const seconds = (performance.now() - startedAt) / 1000;
+      // 詰みなどですぐ終わった局面は、速さの目安にならない
+      if (seconds > 0.5) {
+        const speed = result.nodes / seconds;
+        const old = nodesPerSecond.peek();
+        nodesPerSecond.value = old ? old * 0.8 + speed * 0.2 : speed;
+      }
       data.analysis = {
         depth: result.depth,
         nodes: result.nodes,
@@ -225,6 +278,8 @@ function aiJob(node: Node): Job {
     sideSign,
     multipv: plan.multipv,
     go: plan.go,
+    // 前の手の読みを引き継ぐと、レベルごとの強さが安定しない
+    clearHash: true,
     onDone: (result, aborted) => {
       if (aborted || !aiTurn.peek() || current.peek() !== node) return;
       const wait = Math.max(0, MIN_THINK_MS - (Date.now() - startedAt));
@@ -290,6 +345,7 @@ export function openRecord(rec: ShogiRecord): void {
 function replaceRecord(rec: ShogiRecord, opts: { match: MatchConfig | null; playing: boolean }): void {
   flushSave();
   cancelPendingAi();
+  analyzingNode = null;
   gameId = newId();
   createdAt = Date.now();
   promoting = false;
@@ -454,6 +510,7 @@ export function removeBranch(node: Node): void {
   const rec = record.value;
   const back = pathTo(rec.current).includes(node) ? parent : rec.current;
   if (liveNode.value && pathTo(liveNode.value).includes(node)) liveNode.value = null;
+  analyzingNode = null;
   rec.gotoNode(node);
   rec.removeCurrentMove();
   rec.gotoNode(back);
@@ -480,7 +537,7 @@ export function resultText(node: Node): string | null {
 export function updateSettings(patch: Partial<Settings>): void {
   settings.value = { ...settings.value, ...patch };
   storeSettings(settings.value);
-  scheduler?.poke();
+  poke();
 }
 
 // ---- 保存 ----
@@ -526,6 +583,7 @@ function rememberLast(id: string): void {
 export function openSaved(game: SavedGame): void {
   flushSave();
   cancelPendingAi();
+  analyzingNode = null;
   gameId = game.id;
   createdAt = game.createdAt;
   promoting = false;
@@ -537,7 +595,7 @@ export function openSaved(game: SavedGame): void {
     flipped.value = game.config?.human === Color.WHITE;
     rev.value++;
   });
-  scheduler?.poke();
+  poke();
   rememberLast(game.id);
 }
 

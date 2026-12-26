@@ -16,6 +16,7 @@ import {
   forgetIfCurrent,
   mode,
   newGame,
+  nodesPerSecond,
   openRecord,
   openSaved,
   playFromHere,
@@ -375,13 +376,15 @@ function GamesDialog(props: { onClose: () => void }) {
 }
 
 const DEPTHS: [number, string][] = [
-  [300_000, "軽い"],
-  [1_000_000, "標準"],
-  [4_000_000, "深い"],
+  [2_000_000, "軽い"],
+  [4_000_000, "標準"],
+  [12_000_000, "深い"],
 ];
 
 function SettingsDialog(props: { onClose: () => void }) {
   const s = settings.value;
+  const speed = nodesPerSecond.value;
+  const seconds = speed && s.analysisNodes / speed;
   return (
     <Sheet title="設定" onClose={props.onClose}>
       <fieldset class="field">
@@ -400,7 +403,10 @@ function SettingsDialog(props: { onClose: () => void }) {
           ))}
         </div>
         <p class="hint">
-          どの局面も必ず{(s.analysisNodes / 10000).toLocaleString()}万局面ずつ読みます。同じ局面なら、いつ解析しても同じ答えになります。対局中に間に合わなかった分は、対局後に続けます。
+          どの局面も必ず{(s.analysisNodes / 10000).toLocaleString()}万局面ずつ読みます。
+          {seconds !== null &&
+            `この端末では1局面に約${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)}秒、100手で約${Math.max(1, Math.round((seconds * 100) / 60))}分です。`}
+          対局中に間に合わなかった分は、対局後に続けます。
         </p>
       </fieldset>
       <label class="check">
