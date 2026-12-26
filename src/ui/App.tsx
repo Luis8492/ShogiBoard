@@ -147,7 +147,8 @@ export function App(props: { restored: boolean }) {
             <section class="panel" role="tabpanel">
               {panels[tab]}
             </section>
-            <NextMoves />
+            {/* 盤の下は低いので、グラフの高さを優先する */}
+            {!docked && <NextMoves />}
           </div>
         ) : (
           <Peek label={shown.ply ? `${shown.ply} ${shown.displayText}` : "開始局面"} onOpen={() => setOpen(true)} />

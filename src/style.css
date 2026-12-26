@@ -167,7 +167,7 @@ button:disabled {
   min-height: 0;
 }
 
-/* 盤に重ねて開く欄。下の盤が見える程度に透かし、文字は駒と重なっても読めるよう地色で縁取る */
+/* 盤に重ねて開く欄。下の盤が分かる程度に透かす。駒の字と読み違えないよう、盤は少しぼかし、文字は地色で縁取る */
 .overlay {
   --ink-2: color-mix(in srgb, var(--ink) 80%, var(--surface));
   position: absolute;
@@ -178,6 +178,8 @@ button:disabled {
   border-top: 1px solid var(--line);
   border-radius: 14px 14px 0 0;
   background: color-mix(in srgb, var(--surface) 75%, transparent);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
   text-shadow:
     0 0 2px var(--surface),
     0 0 3px var(--surface),
