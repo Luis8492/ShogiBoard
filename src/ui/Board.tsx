@@ -37,12 +37,13 @@ export interface Arrow {
  */
 const SIZE: Record<string, { piece: number; glyph: number }> = {
   king: { piece: 1.07, glyph: 0.64 },
-  rook: { piece: 1.04, glyph: 0.6 },
-  bishop: { piece: 1.04, glyph: 0.6 },
-  gold: { piece: 1, glyph: 0.59 },
-  silver: { piece: 1, glyph: 0.59 },
-  knight: { piece: 0.95, glyph: 0.59 },
-  lance: { piece: 0.93, glyph: 0.59 },
+  // 画数の多い字は同じ寸法でも大きく見えるので、控えめにする
+  rook: { piece: 1.03, glyph: 0.55 },
+  bishop: { piece: 1.03, glyph: 0.55 },
+  gold: { piece: 0.98, glyph: 0.545 },
+  silver: { piece: 0.98, glyph: 0.535 },
+  knight: { piece: 0.94, glyph: 0.55 },
+  lance: { piece: 0.92, glyph: 0.55 },
   pawn: { piece: 0.86, glyph: 0.58 },
 };
 const sizeOf = (type: PieceType) => SIZE[unpromotedPieceType(type)];
