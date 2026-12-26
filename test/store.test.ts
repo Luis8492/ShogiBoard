@@ -2,7 +2,7 @@ import { Color, InitialPositionSFEN, Move } from "tsshogi";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UsiClient } from "../src/engine/usi";
 import * as store from "../src/game/store";
-import { children, nodeData, pathTo } from "../src/game/tree";
+import { children, isPvAdded, nodeData, pathTo } from "../src/game/tree";
 import { usiOf } from "./fixtures";
 
 /** 相手の応手。キーはそこまでの手順。 */
@@ -272,5 +272,25 @@ describe("解析", () => {
     store.updateSettings({ analysisNodes: 12_000_000 });
     expect(store.remaining.value).toBe(1);
     store.updateSettings({ analysisNodes: 4_000_000 });
+  });
+});
+
+describe("読み筋の追加", () => {
+  it("追加した読み筋は、分岐を消すまで追加済みになる", async () => {
+    await play("7g7f");
+    const base = store.record.value.first;
+    const pv = ["2g2f", "8c8d", "2f2e"];
+    expect(isPvAdded(base, pv)).toBe(false);
+
+    store.addPvBranch(base, pv);
+    expect(line()).toEqual(["7g7f", "3c3d"]);
+    expect(isPvAdded(base, pv)).toBe(true);
+    // 解析が進んで先の手が変わっても、同じ手からの読み筋は追加済みのまま
+    expect(isPvAdded(base, ["2g2f", "3c3d"])).toBe(true);
+    // 実戦で指した手でも、その先の読み筋を足していなければ未追加
+    expect(isPvAdded(base, ["7g7f", "8c8d"])).toBe(false);
+
+    store.removeBranch(children(base).find((n) => usiOf(n) === "2g2f")!);
+    expect(isPvAdded(base, pv)).toBe(false);
   });
 });

@@ -222,6 +222,16 @@ export const remaining = computed(() => {
   return count;
 });
 
+/** 解析の対象になる局面の数（分岐も含む） */
+export const analyzable = computed(() => {
+  rev.value;
+  let count = 0;
+  record.value.forEach((n) => {
+    if (!isTerminal(n)) count++;
+  });
+  return count;
+});
+
 /** この端末が1秒間に読む局面数。所要時間の目安を出すために使う。 */
 export const nodesPerSecond = signal<number | null>(null);
 
@@ -516,11 +526,14 @@ export function addPvBranch(base: Node, pv: string[]): void {
   const rec = record.value;
   const back = rec.current;
   rec.gotoNode(base);
+  const added: string[] = [];
   for (const usi of pv) {
     const move = rec.position.createMoveByUSI(usi);
     if (!move || !rec.append(move)) break;
+    added.push(usi);
   }
   rec.gotoNode(back);
+  if (added.length) (nodeData(base).addedPvs ??= []).push(added);
   gameId ??= newId();
   changed();
 }

@@ -3,6 +3,7 @@ import { Color, Move, reverseColor } from "tsshogi";
 import { evalPosition, formatScore, winRate } from "../game/evaluation";
 import {
   aiTurn,
+  analyzable,
   canTakeBack,
   config,
   current,
@@ -174,10 +175,10 @@ function Peek(props: { label: string; onOpen: () => void }) {
         <button type="button" class={branch ? "peek-move in-branch" : "peek-move"} onClick={props.onOpen}>
           {branch && <ForkIcon />}
           {props.label}
-          {plain && <Remaining />}
         </button>
       )}
       {!fork && branch && <BackToMain start={branch} />}
+      <Remaining />
       <button
         type="button"
         class="peek-open"
@@ -228,14 +229,45 @@ function Tabs(props: { tab: Tab; onSelect: (tab: Tab) => void; onFold: () => voi
 /** 未解析の局面数。0になれば全局面が設定どおりの深さで読めている。 */
 function Remaining() {
   const count = remaining.value;
-  if (!count || engineState.value.kind !== "ready") return null;
-  const speed = nodesPerSecond.value;
-  const seconds = speed && (count * settings.value.analysisNodes) / speed;
+  return count && engineState.value.kind === "ready" ? <RemainingBadge count={count} /> : null;
+}
+
+/** ふだんは数だけを出し、押すと内訳と所要時間の目安を見せる */
+function RemainingBadge(props: { count: number }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Element)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [open]);
   return (
-    <span class="remaining" title="解析が終わっていない局面の数">
-      残り{count}局面
-      {seconds !== null && (seconds < 60 ? `・${Math.ceil(seconds)}秒` : `・${Math.round(seconds / 60)}分`)}
-    </span>
+    <div class="remaining" ref={root}>
+      <button
+        type="button"
+        aria-label={`解析が終わっていない局面 ${props.count}`}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span>{props.count}</span>
+      </button>
+      {open && <Progress count={props.count} />}
+    </div>
+  );
+}
+
+function Progress(props: { count: number }) {
+  const total = analyzable.value;
+  const speed = nodesPerSecond.value;
+  const seconds = speed && (props.count * settings.value.analysisNodes) / speed;
+  return (
+    <p class="progress" role="status">
+      解析済み局面数 {total - props.count}/{total}
+      {seconds !== null && `（あと${seconds < 60 ? `${Math.ceil(seconds)}秒` : `${Math.round(seconds / 60)}分`}）`}
+    </p>
   );
 }
 
@@ -319,49 +351,53 @@ function Controls(props: { open: (name: DialogName) => void }) {
   const record = useRecord();
   const node = current.value;
   const playing = mode.value === "play";
+  const reviewing = !playing && !liveNode.value;
   const last = record.moves.at(-1)!;
   return (
     <nav class="controls">
       <button type="button" class="icon" aria-label="メニュー" onClick={() => props.open("menu")}>
         <Icon d="M4 7h16M4 12h16M4 17h16" />
       </button>
-      {!liveNode.value && !playing && (
-        <button
-          type="button"
-          class="icon"
-          aria-label="最初へ"
-          disabled={!node.prev}
-          onClick={() => goto(record.first)}
-        >
-          <Icon d="M7 6v12M18 6l-7 6 7 6" />
+      <div class="steps">
+        {reviewing && (
+          <button
+            type="button"
+            class="icon"
+            aria-label="最初へ"
+            disabled={!node.prev}
+            onClick={() => goto(record.first)}
+          >
+            <Icon d="M7 6v12M18 6l-7 6 7 6" />
+          </button>
+        )}
+        <button type="button" class="icon step" aria-label="1手戻る" disabled={!node.prev} onClick={() => step(-1)}>
+          <Icon d="M15 6l-7 6 7 6" />
         </button>
-      )}
-      <button type="button" class="icon" aria-label="1手戻る" disabled={!node.prev} onClick={() => step(-1)}>
-        <Icon d="M15 6l-7 6 7 6" />
-      </button>
-      <button type="button" class="icon" aria-label="1手進む" disabled={!node.next} onClick={() => step(1)}>
-        <Icon d="M9 6l7 6-7 6" />
-      </button>
-      {!liveNode.value && !playing && (
-        <button
-          type="button"
-          class="icon"
-          aria-label="最後へ"
-          disabled={!node.next}
-          onClick={() => goto(last)}
-        >
-          <Icon d="M6 6l7 6-7 6M17 6v12" />
+        <button type="button" class="icon step" aria-label="1手進む" disabled={!node.next} onClick={() => step(1)}>
+          <Icon d="M9 6l7 6-7 6" />
         </button>
-      )}
-      <span class="spacer" />
+        {reviewing && (
+          <button
+            type="button"
+            class="icon"
+            aria-label="最後へ"
+            disabled={!node.next}
+            onClick={() => goto(last)}
+          >
+            <Icon d="M6 6l7 6-7 6M17 6v12" />
+          </button>
+        )}
+      </div>
       {playing && (
         <button type="button" class="action" disabled={!canTakeBack.value} onClick={takeBack}>
           待った
         </button>
       )}
-      {!playing && !liveNode.value && (
-        <button type="button" class="action" onClick={() => props.open("resume")}>
-          ここから対局
+      {reviewing && (
+        <button type="button" class="action resume" onClick={() => props.open("resume")}>
+          ここから
+          <wbr />
+          対局
         </button>
       )}
       {liveNode.value && (

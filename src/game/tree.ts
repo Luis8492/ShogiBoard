@@ -27,6 +27,8 @@ export interface NodeData {
   analysis?: Analysis;
   /** 解析の途中経過。画面に出すだけで、悪手の判定や保存には使わない。 */
   live?: SearchSnapshot;
+  /** この局面から分岐に追加した読み筋。追加済みかどうかの表示に使い、保存はしない。 */
+  addedPvs?: string[][];
 }
 
 let nextId = 1;
@@ -58,6 +60,24 @@ export function pathTo(node: Node): Node[] {
 /** 本譜（どの局面でも先頭の手を選んだ手順）から外れた最初の手。本譜の上なら null */
 export const branchStart = (node: Node): Node | null =>
   pathTo(node).find((n) => siblings(n)[0] !== n) ?? null;
+
+/** node から pv どおりに進む手順が、棋譜の中にあるか */
+function hasLine(node: Node, pv: string[]): boolean {
+  let n: Node | undefined = node;
+  for (const usi of pv) {
+    n = children(n).find((c) => c.move instanceof Move && c.move.usi === usi);
+    if (!n) return false;
+  }
+  return true;
+}
+
+/**
+ * 読み筋が分岐に追加済みか。解析が進むと読み筋の先の方は変わるので、
+ * 同じ初手の読み筋を追加してあれば追加済みとみなす。分岐を消せば未追加に戻る。
+ */
+export const isPvAdded = (node: Node, pv: string[]): boolean =>
+  hasLine(node, pv) ||
+  (nodeData(node).addedPvs ?? []).some((added) => added[0] === pv[0] && hasLine(node, added));
 
 /** node より後で分岐選択に従って進んだ末端 */
 export function leafOf(node: Node): Node {

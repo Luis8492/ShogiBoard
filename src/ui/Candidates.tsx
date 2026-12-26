@@ -1,7 +1,10 @@
 import { formatScore } from "../game/evaluation";
 import { formatPv } from "../game/formats";
 import { addPvBranch, current, engineState, useRecord } from "../game/store";
-import { isTerminal, nodeData } from "../game/tree";
+import { isPvAdded, isTerminal, nodeData } from "../game/tree";
+
+/** 分岐に追加する読み筋の手数 */
+const BRANCH_LENGTH = 12;
 
 export function Candidates() {
   useRecord();
@@ -18,6 +21,8 @@ export function Candidates() {
       <ol>
         {analysis.lines.map((line, i) => {
           const pv = formatPv(node, line.pv);
+          const branch = line.pv.slice(0, BRANCH_LENGTH);
+          const added = isPvAdded(node, branch);
           return (
             <li key={line.pv[0]}>
               <span class={`rank rank-${i}`}>{i + 1}</span>
@@ -30,11 +35,12 @@ export function Candidates() {
               </div>
               <button
                 type="button"
-                class="add-pv"
-                aria-label={`${pv[0]}からの読み筋を分岐に追加`}
-                onClick={() => addPvBranch(node, line.pv.slice(0, 12))}
+                class={added ? "add-pv added" : "add-pv"}
+                disabled={added}
+                aria-label={`${pv[0]}からの読み筋${added ? "は追加済み" : "を分岐に追加"}`}
+                onClick={() => addPvBranch(node, branch)}
               >
-                分岐に追加
+                {added ? "✓ 追加済み" : "分岐に追加"}
               </button>
             </li>
           );

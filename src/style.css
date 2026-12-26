@@ -332,19 +332,62 @@ button:disabled {
   opacity: 0.5;
 }
 
+/* 解析の残り。丸は小さく見せ、押せる範囲は広く取る */
 .remaining {
   flex: none;
   align-self: center;
-  padding: 0 10px;
-  font-size: 12px;
+  position: relative;
+}
+
+.remaining button {
+  display: block;
+  padding: 5px 4px;
+  border: 0;
+  background: none;
+}
+
+.remaining button span {
+  display: block;
+  min-width: 26px;
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--bg);
   color: var(--ink-2);
+  font-size: 11px;
+  line-height: 24px;
+  text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+.progress {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 3;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.25);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.peek .progress {
+  top: auto;
+  bottom: calc(100% + 6px);
 }
 
 .panel-graph .remaining {
   position: absolute;
-  right: 0;
-  top: 158px;
+  z-index: 1;
+  right: 6px;
+  top: 152px;
 }
 
 .result {
@@ -728,7 +771,6 @@ button:disabled {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
-  overflow: hidden;
   white-space: nowrap;
 }
 
@@ -759,12 +801,9 @@ button:disabled {
   color: var(--ink-2);
 }
 
-.peek .remaining {
-  padding: 0;
-}
-
 .peek .back-to-main {
   align-self: center;
+  margin-right: 8px;
 }
 
 .peek .next-moves {
@@ -777,8 +816,19 @@ button:disabled {
   scrollbar-width: none;
 }
 
+/* 丸と開くボタンに幅を取られても、3つ目の端がのぞくようにする */
 .peek .next-move {
+  flex-basis: clamp(112px, calc((100% - 38px) / 2), 170px);
   min-height: 0;
+  padding-block: 0;
+  padding-inline: 8px;
+  gap: 0 4px;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.peek .next-move.on {
+  padding-inline: 7px;
 }
 
 .peek-open svg,
@@ -797,6 +847,8 @@ button:disabled {
   flex: none;
   width: 44px;
   padding: 0;
+  border: 0;
+  background: none;
 }
 
 .fold svg {
@@ -804,7 +856,7 @@ button:disabled {
   margin: auto;
 }
 
-.tabs button {
+.tabs [role="tab"] {
   flex: 1;
   height: 38px;
   border: 0;
@@ -813,7 +865,7 @@ button:disabled {
   color: var(--ink-2);
 }
 
-.tabs button[aria-selected="true"] {
+.tabs [aria-selected="true"] {
   border-color: var(--accent);
   color: var(--ink);
   font-weight: 700;
@@ -968,7 +1020,6 @@ button:disabled {
     padding-right: 108px;
   }
 
-  .dock .tabs:has(+ .branch-bar) .remaining,
   .dock .branch-bar span {
     display: none;
   }
@@ -1129,6 +1180,8 @@ button:disabled {
 
 .add-pv {
   flex: none;
+  /* 「追加済み」に変わっても、隣の評価値が動かないようにする */
+  min-width: 7em;
 }
 
 .depth {
@@ -1301,7 +1354,7 @@ button:disabled {
   bottom: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 10px;
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
   background: var(--bg);
   border-top: 1px solid var(--line);
@@ -1329,8 +1382,44 @@ button:disabled {
   opacity: 0.35;
 }
 
-.spacer {
+/* 手を送るボタン。よく使う1手ずつを広くし、最初・最後へ一気に飛ぶボタンとは間を空ける */
+.steps {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: clamp(6px, 3.6vw, 16px);
+}
+
+.steps .icon {
+  flex: none;
+  width: 38px;
+  padding: 0;
+}
+
+.steps .step {
+  flex: 0 1 76px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.steps svg {
+  width: 24px;
+  height: 24px;
+  margin: auto;
+}
+
+/* 幅が足りない画面では2行に折り、手を送るボタンに場所を譲る */
+@media (max-width: 480px) {
+  .controls .resume {
+    width: 75px;
+    padding: 0 8px;
+    font-size: 13px;
+    line-height: 1.3;
+    white-space: normal;
+    word-break: keep-all;
+  }
 }
 
 .action,
@@ -1358,6 +1447,14 @@ button:disabled {
 .add-pv,
 .row-menu button {
   font-size: 13px;
+}
+
+.add-pv.added {
+  padding: 0 8px;
+  border-color: transparent;
+  background: none;
+  color: var(--branch);
+  font-weight: 700;
 }
 
 .primary {
