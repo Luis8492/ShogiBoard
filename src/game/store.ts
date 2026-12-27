@@ -42,6 +42,8 @@ import {
 const ANALYSIS_MULTIPV = 3;
 /** 弱いレベルは一瞬で指し終わるので、指し手を見失わない程度の間を置く */
 const MIN_THINK_MS = 600;
+/** 王手をかけられたとき。すぐ指すと、盤に出す「王手」の表示が途中で切れる */
+const MIN_THINK_CHECKED_MS = 1200;
 const SAVED_PV_LENGTH = 20;
 
 export interface MatchConfig {
@@ -301,7 +303,8 @@ function aiJob(node: Node): Job {
     clearHash: true,
     onDone: (result, aborted) => {
       if (aborted || !aiTurn.peek() || current.peek() !== node) return;
-      const wait = Math.max(0, MIN_THINK_MS - (Date.now() - startedAt));
+      const minimum = record.peek().position.checked ? MIN_THINK_CHECKED_MS : MIN_THINK_MS;
+      const wait = Math.max(0, minimum - (Date.now() - startedAt));
       pendingAi = {
         node,
         timer: setTimeout(() => {

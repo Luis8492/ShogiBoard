@@ -32,7 +32,7 @@ import { BackToMain, BranchBar, NextMoves, atFork, offMain } from "./Branches";
 import { Candidates } from "./Candidates";
 import { type DialogName, Dialogs } from "./dialogs";
 import { EvalGraph } from "./EvalGraph";
-import { OUTCOME_GLYPHS } from "./glyphs";
+import { CHECK_GLYPH, OUTCOME_GLYPHS } from "./glyphs";
 import { ForkIcon, MoveList } from "./MoveList";
 
 type Tab = "moves" | "candidates";
@@ -72,6 +72,7 @@ export function App(props: { restored: boolean }) {
   const shown = isTerminal(node) && node.prev ? node.prev : node;
   const lastShown = useRef(shown);
   const advanced = shown.prev !== null && shown.prev === lastShown.current;
+  const arrived = shown !== lastShown.current;
   useLayoutEffect(() => {
     lastShown.current = shown;
   }, [shown]);
@@ -113,6 +114,9 @@ export function App(props: { restored: boolean }) {
           names={{ [Color.BLACK]: black, [Color.WHITE]: white }}
           thinking={aiTurn.value && human ? reverseColor(human) : null}
         >
+          {record.position.checked && !outcome.value && (
+            <CheckBanner key={nodeData(shown).id} arrived={arrived} />
+          )}
           <OutcomeBanner />
         </Board>
       </div>
@@ -300,6 +304,20 @@ function Progress(props: { count: number }) {
       解析済み局面数 {total - props.count}/{total}
       {seconds !== null && `（あと${seconds < 60 ? `${Math.ceil(seconds)}秒` : `${Math.round(seconds / 60)}分`}）`}
     </p>
+  );
+}
+
+/** 王手のかかった局面になったときに、少しの間だけ出す。出ている間も盤は操作できる。 */
+function CheckBanner(props: { arrived: boolean }) {
+  // 解析が進むなどの再描画では出し直さないよう、現れたときの値だけを使う
+  const [visible, setVisible] = useState(props.arrived);
+  if (!visible) return null;
+  return (
+    <div class="check-banner" onAnimationEnd={() => setVisible(false)}>
+      <svg viewBox="-115 -52 230 104" role="status" aria-label="王手">
+        <path d={CHECK_GLYPH} />
+      </svg>
+    </div>
   );
 }
 
