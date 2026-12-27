@@ -158,7 +158,7 @@ export function App(props: { restored: boolean }) {
             )}
             {showGraph && (
               <section class="panel dock" aria-label="グラフ">
-                <EvalGraph height={100} />
+                <EvalGraph height={92} />
               </section>
             )}
           </>

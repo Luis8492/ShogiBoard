@@ -111,24 +111,27 @@ button:disabled {
 }
 
 .app.compact {
-  --tray-height: clamp(46px, 7dvh, 56px);
-  --graph-height: 0px;
   /* 盤以外の高さの合計 */
-  --rest: calc(252px + var(--graph-height));
-}
-
-/* グラフには、盤を画面の幅いっぱいに見せた残りの高さを使う。低い画面でも、線と横軸は必ず見せる */
-.app.with-graph {
-  --tray-height: 46px;
-  --graph-height: clamp(
-    100px,
-    100dvh - 252px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - min(100vw, 560px) / 0.94,
+  --rest: 248px;
+  /*
+   * 盤を画面の幅いっぱいに見せた残りの高さ。グラフを出し入れしても盤が動かないよう、いつも空けておく。
+   * 線と横軸が入らない低い画面では、空けておく代わりに、グラフを盤の下の方に重ねる
+   */
+  --graph-room: clamp(
+    0px,
+    100dvh - var(--rest) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - min(100vw, 560px) / 0.94,
     220px
   );
+  --graph-height: 0px;
+}
+
+.app.with-graph {
+  --graph-height: max(92px, var(--graph-room));
 }
 
 .compact .left {
   flex: 1;
+  padding-bottom: var(--graph-room);
   display: flex;
   flex-direction: column;
 }
@@ -140,8 +143,9 @@ button:disabled {
 .compact .right {
   flex: none;
   position: relative;
-  /* 棋譜・候補手を開いて1行の欄が消えても、盤とグラフが動かないようにする */
-  min-height: calc(48px + var(--graph-height));
+  z-index: 2;
+  /* 1行の欄の分だけ場所を取り、グラフは上へはみ出させる */
+  height: 48px;
   justify-content: flex-end;
   border: 0;
   background: none;
@@ -178,7 +182,6 @@ button:disabled {
   --ink-2: color-mix(in srgb, var(--ink) 80%, var(--surface));
   position: absolute;
   inset: auto 0 var(--graph-height);
-  z-index: 2;
   height: calc(62dvh - var(--graph-height));
   display: flex;
   flex-direction: column;
@@ -468,7 +471,7 @@ button:disabled {
     100%,
     calc((100dvh - var(--rest) - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 0.94)
   );
-  min-width: min(100%, 275px);
+  min-width: min(100%, 280px);
   margin: 5px auto;
 }
 
@@ -782,12 +785,21 @@ button:disabled {
 .peek {
   display: flex;
   align-items: stretch;
+  flex: none;
   height: 44px;
   margin: 0 6px 4px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
   white-space: nowrap;
+}
+
+/* グラフを出しているときは、その見出しとしてつなげる */
+.with-graph .peek {
+  height: 48px;
+  margin: 0;
+  border-width: 1px 0 0;
+  border-radius: 14px 14px 0 0;
 }
 
 .peek-move,
