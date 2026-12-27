@@ -114,7 +114,7 @@ export function App(props: { restored: boolean }) {
           names={{ [Color.BLACK]: black, [Color.WHITE]: white }}
           thinking={aiTurn.value && human ? reverseColor(human) : null}
         >
-          {record.position.checked && !outcome.value && (
+          {playing && record.position.checked && (
             <CheckBanner key={nodeData(shown).id} arrived={arrived} />
           )}
           <OutcomeBanner />
@@ -307,7 +307,7 @@ function Progress(props: { count: number }) {
   );
 }
 
-/** 王手のかかった局面になったときに、少しの間だけ出す。出ている間も盤は操作できる。 */
+/** 対局中、王手のかかった局面になったときに、少しの間だけ出す。出ている間も盤は操作できる。 */
 function CheckBanner(props: { arrived: boolean }) {
   // 解析が進むなどの再描画では出し直さないよう、現れたときの値だけを使う
   const [visible, setVisible] = useState(props.arrived);
