@@ -35,11 +35,10 @@ import { EvalGraph } from "./EvalGraph";
 import { OUTCOME_GLYPHS } from "./glyphs";
 import { ForkIcon, MoveList } from "./MoveList";
 
-type Tab = "moves" | "candidates" | "graph";
+type Tab = "moves" | "candidates";
 const TABS: [Tab, string][] = [
   ["moves", "棋譜"],
   ["candidates", "候補手"],
-  ["graph", "グラフ"],
 ];
 
 const wide = matchMedia("(min-width: 900px)");
@@ -76,13 +75,13 @@ export function App(props: { restored: boolean }) {
   useLayoutEffect(() => {
     lastShown.current = shown;
   }, [shown]);
-  // スマホでは棋譜などを1行に畳み、盤を広く取る。棋譜と候補手は盤に重ねて開き、
-  // 盤の動きと見比べるグラフだけは盤の下に並べる
-  const docked = open && tab === "graph";
+  // スマホでは棋譜と候補手を1行に畳み、盤に重ねて開く。グラフは盤の下に並べて別に出し入れし、
+  // 棋譜や候補手を開いても隠れないようにする
+  const { showGraph } = settings.value;
   const playing = mode.value === "play";
   useEffect(() => {
     // 対局を始めたとき・対局に戻ったときは、指せるように盤を空ける
-    if (playing && tab !== "graph") setOpen(false);
+    if (playing) setOpen(false);
   }, [playing, record]);
   // 検討中は、候補手を畳んでも矢印を残し、隠れていない盤で確かめられるようにする
   const inGame = playing || liveNode.value !== null;
@@ -96,11 +95,10 @@ export function App(props: { restored: boolean }) {
   const panels = {
     moves: <MoveList />,
     candidates: <Candidates />,
-    graph: <EvalGraph height={isWide ? 150 : 108} />,
   };
 
   return (
-    <main class={isWide ? "app wide" : docked ? "app" : "app compact"}>
+    <main class={isWide ? "app wide" : showGraph ? "app compact with-graph" : "app compact"}>
       <div class="left">
         <EvalStrip />
         <Board
@@ -123,7 +121,7 @@ export function App(props: { restored: boolean }) {
           <div class="panels">
             <section class="panel panel-graph">
               <Remaining />
-              {panels.graph}
+              <EvalGraph height={150} />
             </section>
             <section class="panel panel-candidates">
               {mode.value === "play" ? (
@@ -141,18 +139,29 @@ export function App(props: { restored: boolean }) {
               <NextMoves />
             </section>
           </div>
-        ) : open ? (
-          <div class={docked ? "dock" : "overlay"}>
-            <Tabs tab={tab} onSelect={setTab} onFold={() => setOpen(false)} />
-            <BranchBar />
-            <section class="panel" role="tabpanel">
-              {panels[tab]}
-            </section>
-            {/* 盤の下は低いので、グラフの高さを優先する */}
-            {!docked && <NextMoves />}
-          </div>
         ) : (
-          <Peek label={shown.ply ? `${shown.ply} ${shown.displayText}` : "開始局面"} onOpen={() => setOpen(true)} />
+          <>
+            {open ? (
+              <div class="overlay">
+                <Tabs tab={tab} onSelect={setTab} onFold={() => setOpen(false)} />
+                <BranchBar />
+                <section class="panel" role="tabpanel">
+                  {panels[tab]}
+                </section>
+                <NextMoves />
+              </div>
+            ) : (
+              <Peek
+                label={shown.ply ? `${shown.ply} ${shown.displayText}` : "開始局面"}
+                onOpen={() => setOpen(true)}
+              />
+            )}
+            {showGraph && (
+              <section class="panel dock" aria-label="グラフ">
+                <EvalGraph height={100} />
+              </section>
+            )}
+          </>
         )}
       </div>
       <Controls open={setDialog} />
@@ -161,7 +170,7 @@ export function App(props: { restored: boolean }) {
   );
 }
 
-/** 棋譜などを畳んだ1行。開かなくても、分かれ目では次の手を選べ、分岐からは本譜へ戻れる。 */
+/** 棋譜と候補手を畳んだ1行。開かなくても、分かれ目では次の手を選べ、分岐からは本譜へ戻れる。 */
 function Peek(props: { label: string; onOpen: () => void }) {
   useRecord();
   const branch = offMain();
@@ -182,12 +191,13 @@ function Peek(props: { label: string; onOpen: () => void }) {
         type="button"
         class="peek-open"
         aria-expanded="false"
-        aria-label="棋譜・グラフを開く"
+        aria-label="棋譜・候補手を開く"
         onClick={props.onOpen}
       >
-        {plain && "棋譜・グラフ"}
+        {plain && "棋譜・候補手"}
         <Icon d="M6 15l6-6 6 6" />
       </button>
+      <GraphSwitch />
       <Remaining />
     </div>
   );
@@ -218,11 +228,28 @@ function Tabs(props: { tab: Tab; onSelect: (tab: Tab) => void; onFold: () => voi
           {label}
         </button>
       ))}
-      <button type="button" class="fold" aria-label="棋譜・グラフを畳む" onClick={props.onFold}>
+      <button type="button" class="fold" aria-label="棋譜・候補手を畳む" onClick={props.onFold}>
         <Icon d="M6 9l6 6 6-6" />
       </button>
+      <GraphSwitch />
       <Remaining />
     </div>
+  );
+}
+
+/** 盤の下のグラフの出し入れ。棋譜・候補手の開閉によらず、同じ場所に置く。 */
+function GraphSwitch() {
+  const { showGraph } = settings.value;
+  return (
+    <button
+      type="button"
+      class="graph-switch"
+      aria-label="グラフ"
+      aria-pressed={showGraph}
+      onClick={() => updateSettings({ showGraph: !showGraph })}
+    >
+      <Icon d="M4 4v16h16M8 15l3.5-5 3.5 3 5-7" />
+    </button>
   );
 }
 

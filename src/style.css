@@ -108,13 +108,23 @@ button:disabled {
 
 .app {
   --tray-height: 46px;
-  /* 盤以外の高さの合計 */
-  --rest: 340px;
 }
 
 .app.compact {
   --tray-height: clamp(46px, 7dvh, 56px);
-  --rest: 252px;
+  --graph-height: 0px;
+  /* 盤以外の高さの合計 */
+  --rest: calc(252px + var(--graph-height));
+}
+
+/* グラフには、盤を画面の幅いっぱいに見せた残りの高さを使う。低い画面でも、線と横軸は必ず見せる */
+.app.with-graph {
+  --tray-height: 46px;
+  --graph-height: clamp(
+    100px,
+    100dvh - 252px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - min(100vw, 560px) / 0.94,
+    220px
+  );
 }
 
 .compact .left {
@@ -130,7 +140,9 @@ button:disabled {
 .compact .right {
   flex: none;
   position: relative;
-  min-height: 48px;
+  /* 棋譜・候補手を開いて1行の欄が消えても、盤とグラフが動かないようにする */
+  min-height: calc(48px + var(--graph-height));
+  justify-content: flex-end;
   border: 0;
   background: none;
 }
@@ -140,9 +152,6 @@ button:disabled {
 }
 
 .right {
-  flex: 1;
-  /* 画面が低く収まりきらない端末では、ページ全体をスクロールさせる */
-  min-height: 138px;
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -156,24 +165,23 @@ button:disabled {
   position: relative;
 }
 
-.dock,
-.overlay {
-  display: flex;
-  flex-direction: column;
-}
-
+/* 盤の下に並べるグラフ */
 .dock {
-  flex: 1;
-  min-height: 0;
+  flex: none;
+  height: var(--graph-height);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
 }
 
-/* 盤に重ねて開く欄。下の盤が分かる程度に透かす。駒の字と読み違えないよう、盤は少しぼかし、文字は地色で縁取る */
+/* グラフのすぐ上から、盤に重ねて開く欄。下の盤が分かる程度に透かす。駒の字と読み違えないよう、盤は少しぼかし、文字は地色で縁取る */
 .overlay {
   --ink-2: color-mix(in srgb, var(--ink) 80%, var(--surface));
   position: absolute;
-  inset: auto 0 0;
+  inset: auto 0 var(--graph-height);
   z-index: 2;
-  height: 62dvh;
+  height: calc(62dvh - var(--graph-height));
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   border-top: 1px solid var(--line);
   border-radius: 14px 14px 0 0;
@@ -217,9 +225,14 @@ button:disabled {
   background: none;
 }
 
+/* グラフの手前を横切らず、その上端からせり上がるように、はみ出す分を切り取る */
 @keyframes overlay {
   from {
     transform: translateY(100%);
+    clip-path: inset(-20px 0 100%);
+  }
+  to {
+    clip-path: inset(-20px 0 0);
   }
 }
 
@@ -455,7 +468,7 @@ button:disabled {
     100%,
     calc((100dvh - var(--rest) - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 0.94)
   );
-  min-width: min(100%, 280px);
+  min-width: min(100%, 275px);
   margin: 5px auto;
 }
 
@@ -765,7 +778,7 @@ button:disabled {
   border-bottom: 1px solid var(--line);
 }
 
-/* 棋譜などを畳んだ1行 */
+/* 棋譜と候補手を畳んだ1行 */
 .peek {
   display: flex;
   align-items: stretch;
@@ -819,9 +832,9 @@ button:disabled {
   scrollbar-width: none;
 }
 
-/* 丸と開くボタンに幅を取られても、3つ目の端がのぞくようにする */
+/* 右のボタンに幅を取られても、3つ目の端がのぞくようにする */
 .peek .next-move {
-  flex-basis: clamp(112px, calc((100% - 38px) / 2), 170px);
+  flex-basis: clamp(100px, calc((100% - 38px) / 2), 170px);
   min-height: 0;
   padding-block: 0;
   padding-inline: 8px;
@@ -835,6 +848,7 @@ button:disabled {
 }
 
 .peek-open svg,
+.graph-switch svg,
 .fold svg {
   flex: none;
   width: 20px;
@@ -857,6 +871,31 @@ button:disabled {
 .fold svg {
   display: block;
   margin: auto;
+}
+
+.graph-switch {
+  flex: none;
+  align-self: center;
+  width: 36px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+}
+
+.graph-switch svg {
+  display: block;
+  margin: auto;
+}
+
+.graph-switch[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+
+.graph-switch[aria-pressed="true"] svg {
+  stroke: var(--accent);
 }
 
 .tabs [role="tab"] {
@@ -1017,30 +1056,6 @@ button:disabled {
   color: var(--branch);
   font-size: 13px;
   font-weight: 700;
-}
-
-/* 盤の下に並べる欄が低い画面では、帯をタブの行に収めて、中身の高さを減らさない */
-@media (max-height: 800px) and (max-width: 899px) {
-  .dock .tabs:has(+ .branch-bar) {
-    padding-right: 108px;
-  }
-
-  .dock .branch-bar span {
-    display: none;
-  }
-
-  .dock {
-    position: relative;
-  }
-
-  .dock .branch-bar {
-    position: absolute;
-    top: 0;
-    right: 0;
-    height: 38px;
-    border: 0;
-    background: none;
-  }
 }
 
 .next-moves {
@@ -1239,6 +1254,12 @@ button:disabled {
 
 .crosshair {
   stroke: var(--ink-2);
+}
+
+/* 現在の局面 */
+.current-line {
+  stroke: var(--accent);
+  stroke-width: 1.5;
 }
 
 .dot {

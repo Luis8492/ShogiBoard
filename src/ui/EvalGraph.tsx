@@ -107,6 +107,7 @@ export function EvalGraph(props: { height: number }) {
             {t}
           </text>
         ))}
+        <line class="current-line" x1={x(marker.ply)} x2={x(marker.ply)} y1={PAD.top} y2={H - PAD.bottom} />
         {branches.map((b) => (
           <path key={nodeData(b[1]).id} class="branch-line" d={toPath(b)} />
         ))}

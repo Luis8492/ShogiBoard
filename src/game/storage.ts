@@ -55,7 +55,8 @@ export interface Settings {
   analysisNodes: number;
   showEval: boolean;
   evalUnit: EvalUnit;
-  /** 対局中も棋譜やグラフの欄を開いておくか */
+  /** スマホで、盤の下にグラフを出しておくか（広い画面では常に出す） */
+  showGraph: boolean;
   aiResigns: boolean;
 }
 

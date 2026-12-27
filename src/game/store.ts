@@ -67,6 +67,7 @@ export const settings = signal<Settings>(
     analysisNodes: 4_000_000,
     showEval: true,
     evalUnit: "rate",
+    showGraph: false,
     aiResigns: true,
   }),
 );
