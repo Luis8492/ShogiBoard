@@ -45,7 +45,12 @@ export function EvalGraph(props: { height: number }) {
 
   const current = record.current;
   const line = pathTo(leafOf(current)).filter((n) => n.move instanceof Move || !n.prev);
-  const branches = collectBranches(record.first, new Set(line));
+  const onLine = new Set(line);
+  const branches = collectBranches(record.first, onLine);
+  const forks: Node[] = [];
+  record.forEach((n) => {
+    if (children(n).length > 1) forks.push(n);
+  });
   const maxPly = Math.max(20, line.at(-1)!.ply, ...branches.map((b) => b.at(-1)!.ply));
 
   const x = (ply: number) => PAD.left + (ply / maxPly) * (width - PAD.left - PAD.right);
@@ -53,6 +58,11 @@ export function EvalGraph(props: { height: number }) {
   const value = (n: Node) => {
     const l = nodeData(n).analysis?.lines[0];
     return l ? evalPosition(l.cp, unit) : null;
+  };
+  /** 丸を打つほど悪い手 */
+  const badMove = (n: Node) => {
+    const j = nodeJudgement(n)?.judgement;
+    return j === "mistake" || j === "blunder" ? j : null;
   };
 
   const toPath = (nodes: Node[]) => {
@@ -112,10 +122,17 @@ export function EvalGraph(props: { height: number }) {
           <path key={nodeData(b[1]).id} class="branch-line" d={toPath(b)} />
         ))}
         <path class="main-line" d={toPath(line)} />
-        {line.map((n) => {
-          const j = nodeJudgement(n)?.judgement;
+        {forks.map((n) => {
           const v = value(n);
-          if (v === null || (j !== "mistake" && j !== "blunder")) return null;
+          if (v === null) return null;
+          // 現在の局面や悪手の丸と重なるときは、その外側に輪として見せる
+          const covered = n === marker || (onLine.has(n) && badMove(n) !== null);
+          return <circle key={nodeData(n).id} class="dot fork" cx={x(n.ply)} cy={y(v)} r={covered ? 8.5 : 4} />;
+        })}
+        {line.map((n) => {
+          const j = badMove(n);
+          const v = value(n);
+          if (v === null || !j) return null;
           return <circle key={n.ply} class={`dot ${j}`} cx={x(n.ply)} cy={y(v)} r="4" />;
         })}
         {shown && <line class="crosshair" x1={x(shown.ply)} x2={x(shown.ply)} y1={PAD.top} y2={H - PAD.bottom} />}
@@ -129,7 +146,7 @@ export function EvalGraph(props: { height: number }) {
           <span>{shownLine ? `${formatScore(shownLine)}（先手${Math.round(winRate(shownLine.cp) * 100)}%）` : "未解析"}</span>
         </div>
       )}
-      <Summary line={line} hasBranches={branches.length > 0} />
+      <Summary line={line} hasBranches={branches.length > 0} hasForks={forks.length > 0} />
     </div>
   );
 }
@@ -190,7 +207,7 @@ function UnitSwitch() {
   );
 }
 
-function Summary(props: { line: Node[]; hasBranches: boolean }) {
+function Summary(props: { line: Node[]; hasBranches: boolean; hasForks: boolean }) {
   const rows = (["black", "white"] as const).map((color) => {
     const counts = { best: 0, dubious: 0, mistake: 0, blunder: 0 };
     let total = 0;
@@ -215,6 +232,12 @@ function Summary(props: { line: Node[]; hasBranches: boolean }) {
           <span>
             <i class="key branch" />
             他の分岐
+          </span>
+        )}
+        {props.hasForks && (
+          <span>
+            <i class="key fork" />
+            分岐点
           </span>
         )}
       </p>
