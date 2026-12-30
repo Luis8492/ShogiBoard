@@ -1363,19 +1363,10 @@ button:disabled {
   pointer-events: none;
 }
 
-.legend {
-  margin: 0;
-  padding: 2px 12px 6px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  font-size: 12px;
-  color: var(--ink-2);
-}
-
 .unit-switch {
   display: flex;
+  width: fit-content;
+  margin: 2px 12px 6px;
   border: 1px solid var(--line);
   border-radius: 6px;
   overflow: hidden;
@@ -1394,27 +1385,6 @@ button:disabled {
   background: var(--accent);
   color: var(--accent-ink);
   font-weight: 700;
-}
-
-.key {
-  display: inline-block;
-  width: 16px;
-  height: 2px;
-  margin-right: 6px;
-  vertical-align: middle;
-  background: var(--accent);
-}
-
-.key.branch {
-  background: var(--ink-2);
-  opacity: 0.55;
-}
-
-.key.fork {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--branch);
 }
 
 .summary {

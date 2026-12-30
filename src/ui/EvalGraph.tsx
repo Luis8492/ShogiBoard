@@ -146,7 +146,7 @@ export function EvalGraph(props: { height: number }) {
           <span>{shownLine ? `${formatScore(shownLine)}（先手${Math.round(winRate(shownLine.cp) * 100)}%）` : "未解析"}</span>
         </div>
       )}
-      <Summary line={line} hasBranches={branches.length > 0} hasForks={forks.length > 0} />
+      <Summary line={line} />
     </div>
   );
 }
@@ -207,7 +207,7 @@ function UnitSwitch() {
   );
 }
 
-function Summary(props: { line: Node[]; hasBranches: boolean; hasForks: boolean }) {
+function Summary(props: { line: Node[] }) {
   const rows = (["black", "white"] as const).map((color) => {
     const counts = { best: 0, dubious: 0, mistake: 0, blunder: 0 };
     let total = 0;
@@ -222,25 +222,7 @@ function Summary(props: { line: Node[]; hasBranches: boolean; hasForks: boolean 
   });
   return (
     <>
-      <p class="legend">
-        <UnitSwitch />
-        <span>
-          <i class="key main" />
-          表示中の手順
-        </span>
-        {props.hasBranches && (
-          <span>
-            <i class="key branch" />
-            他の分岐
-          </span>
-        )}
-        {props.hasForks && (
-          <span>
-            <i class="key fork" />
-            分岐点
-          </span>
-        )}
-      </p>
+      <UnitSwitch />
       <table class="summary">
         <thead>
           <tr>
