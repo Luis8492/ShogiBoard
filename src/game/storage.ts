@@ -39,7 +39,23 @@ async function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRe
   });
 }
 
-export const saveGame = (game: SavedGame) => run("readwrite", (s) => s.put(game));
+let askedToKeep = false;
+
+/**
+ * 保存した棋譜を、ブラウザが自分の判断で消さないように頼む。頼まないと、端末の容量が足りなくなったときなどに、消されることがある。
+ * 聞き入れるかはブラウザが決める（Firefox は利用者に尋ねる）ので、起動時ではなく、初めて棋譜を保存するときに頼む。
+ * 断られても、これまでどおり保存はできる。
+ */
+function keepStored(): void {
+  if (askedToKeep) return;
+  askedToKeep = true;
+  void globalThis.navigator?.storage?.persist?.().catch(() => {});
+}
+
+export const saveGame = (game: SavedGame) => {
+  keepStored();
+  return run("readwrite", (s) => s.put(game));
+};
 export const deleteGame = (id: string) => run("readwrite", (s) => s.delete(id));
 export const loadGame = (id: string) =>
   run<SavedGame | undefined>("readonly", (s) => s.get(id) as IDBRequest<SavedGame | undefined>);
