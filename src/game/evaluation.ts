@@ -1,4 +1,4 @@
-import { MAX_CP, type PvLine } from "../engine/usi";
+import type { PvLine } from "../engine/usi";
 
 /** 評価値を勝率に直す。600はコンピュータ将棋で慣用的に使われる定数。 */
 export const winRate = (cp: number): number => 1 / (1 + Math.exp(-cp / 600));
@@ -14,8 +14,6 @@ export const evalPosition = (cp: number, unit: EvalUnit): number =>
   unit === "rate"
     ? winRate(cp)
     : Math.min(1, Math.max(0, (cp + SCORE_LIMIT) / (2 * SCORE_LIMIT)));
-
-export const isMateScore = (cp: number): boolean => Math.abs(cp) > MAX_CP;
 
 export function formatScore(line: Pick<PvLine, "cp" | "mate">): string {
   if (line.mate !== undefined) {

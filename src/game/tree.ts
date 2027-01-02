@@ -89,7 +89,7 @@ export function leafOf(node: Node): Node {
   }
 }
 
-export const isMoveNode = (node: Node): boolean => node.move instanceof Move;
+const isMoveNode = (node: Node): boolean => node.move instanceof Move;
 
 export const isStart = (node: Node): boolean => node.prev === null;
 
