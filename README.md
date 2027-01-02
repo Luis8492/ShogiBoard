@@ -87,3 +87,7 @@ npm run build    # dist/ に出力
 - [tsshogi](https://github.com/sunfish-shogi/tsshogi)（MIT）— 将棋のルールと棋譜形式
 - [しっぽり明朝](https://github.com/fontdasu/ShipporiMincho)（OFL-1.1）— 駒の字形
 - [lishogi.org](https://lishogi.org/) の対局と、プロ・女流の棋譜 — 人間風の相手の値を求めるのに使った
+
+## ライセンス
+
+GPL-3.0（[LICENSE](LICENSE)）。同梱しているやねうら王と同じ。
