@@ -322,6 +322,8 @@ function analysisJob(node: Node, nodes: number): Job {
       startedAt = performance.now();
     },
     onUpdate: (snapshot) => {
+      // 打ち切った解析を読み直すときは、前に読んだ量に追いつくまで、前の途中経過を残す
+      if (data.live && snapshot.nodes < data.live.nodes) return;
       data.live = snapshot;
       throttledRender();
     },

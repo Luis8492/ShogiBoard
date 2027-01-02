@@ -133,11 +133,15 @@ export function hasLegalMove(position: ImmutablePosition): boolean {
   return false;
 }
 
-/** node から遡って、いちばん近い解析済みの局面の結果（node 自身も含む） */
-export function latestAnalysis(node: Node): Analysis | undefined {
+/**
+ * node から遡って、いちばん近い、当てにできる評価のある局面の読み（node 自身も含む）。
+ * 解析の途中でも、minNodes 以上読んでいれば当てにする。
+ */
+export function latestReading(node: Node, minNodes: number): SearchSnapshot | undefined {
   for (let n: Node | null = node; n; n = n.prev) {
-    const { analysis } = nodeData(n);
+    const { analysis, live } = nodeData(n);
     if (analysis?.lines.length) return analysis;
+    if (live?.lines.length && live.nodes >= minNodes) return live;
   }
 }
 
