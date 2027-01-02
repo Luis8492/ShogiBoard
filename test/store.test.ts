@@ -327,6 +327,17 @@ describe("解析", () => {
     expect(analyzed.at(-1)).toBe("2g2f 8c8d");
   });
 
+  it("打ち切った解析を読み直すときは、前に読んだ量に追いつくまで、前の途中経過を残す", async () => {
+    const start = store.current.value;
+    const read = { depth: 9, nodes: 5000, lines: [{ cp: 77, pv: ["2g2f"] }] };
+    nodeData(start).live = read;
+    await vi.advanceTimersByTimeAsync(300); // 偽エンジンの途中経過は1000ノード
+    expect(nodeData(start).live).toBe(read);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(nodeData(start).analysis?.lines[0].cp).toBe(30);
+    expect(nodeData(start).live).toBeUndefined();
+  });
+
   it("新しい対局を始めたら、前の棋譜の解析はやめる", async () => {
     await vi.advanceTimersByTimeAsync(300);
     store.newGame({ human: Color.WHITE, persona: AI }, InitialPositionSFEN.HANDICAP_ROOK);
