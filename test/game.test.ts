@@ -166,10 +166,11 @@ describe("棋譜の入出力", () => {
 });
 
 describe("形勢の位置", () => {
-  it("勝率でも評価値でも互角は中央になり、評価値は±2000で振り切れる", () => {
+  it("勝率でも評価値でも互角は中央になり、評価値は±4500で振り切れる", () => {
     expect(evalPosition(0, "rate")).toBe(0.5);
     expect(evalPosition(0, "score")).toBe(0.5);
-    expect(evalPosition(1000, "score")).toBe(0.75);
+    expect(evalPosition(2250, "score")).toBe(0.75);
+    expect(evalPosition(4500, "score")).toBe(1);
     expect(evalPosition(30000, "score")).toBe(1);
     expect(evalPosition(-5000, "score")).toBe(0);
   });

@@ -7,7 +7,7 @@ export const winRate = (cp: number): number => 1 / (1 + Math.exp(-cp / 600));
 export type EvalUnit = "rate" | "score";
 
 /** 評価値で表すときの端。これより大きい差は振り切れる。 */
-export const SCORE_LIMIT = 2000;
+export const SCORE_LIMIT = 4500;
 
 /** 棒やグラフの中での位置。0が後手勝ち、1が先手勝ち。 */
 export const evalPosition = (cp: number, unit: EvalUnit): number =>
