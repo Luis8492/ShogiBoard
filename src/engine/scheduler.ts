@@ -14,6 +14,12 @@ export interface Job {
   onDone: (result: SearchResult, aborted: boolean) => void;
 }
 
+/** 1回の探索では済まない仕事。エンジンを何度か使い、終わるまで占有する。 */
+export interface Task {
+  key: string;
+  run: (client: UsiClient, isAborted: () => boolean) => Promise<void>;
+}
+
 /**
  * エンジン1つに仕事を割り当てるスケジューラ。
  *
@@ -27,7 +33,7 @@ export class Scheduler {
 
   constructor(
     private client: UsiClient,
-    private nextJob: () => Job | null,
+    private nextJob: () => Job | Task | null,
     private onError: (error: unknown) => void,
   ) {
     void this.loop();
@@ -59,6 +65,11 @@ export class Scheduler {
         }
         const running = { key: job.key, aborted: false };
         this.running = running;
+        if ("run" in job) {
+          await job.run(this.client, () => running.aborted || this.closed);
+          this.running = null;
+          continue;
+        }
         job.onStart?.();
         const result = await this.client.search(job);
         this.running = null;

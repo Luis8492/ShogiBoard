@@ -748,7 +748,7 @@ button:disabled {
 .player-name {
   max-height: 2.6em;
   overflow: hidden;
-  /* 「やねうら王 Lv4」を空白のところで折り返す */
+  /* 「人間風 9級」を空白のところで折り返す */
   word-break: keep-all;
 }
 

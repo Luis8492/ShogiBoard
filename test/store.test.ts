@@ -2,8 +2,12 @@ import { Color, InitialPositionSFEN, Move } from "tsshogi";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UsiClient } from "../src/engine/usi";
 import * as store from "../src/game/store";
-import { children, isPvAdded, nodeData, pathTo } from "../src/game/tree";
+import { children, isPvAdded, nodeData, pathTo, playerNames, serializeTree } from "../src/game/tree";
+import { readHabits } from "../src/human/habit";
 import { usiOf } from "./fixtures";
+
+/** 台本どおりに指させる相手。エンジンの最善手を指す段階なので、偽エンジンの答えをそのまま指す */
+const AI = { id: "ai4", taste: 0 };
 
 /** 相手の応手。キーはそこまでの手順。 */
 const replies: Record<string, string> = {};
@@ -12,6 +16,10 @@ const replies: Record<string, string> = {};
 const analyzed: string[] = [];
 const ANALYSIS = "go nodes 4000000";
 const ANALYSIS_MS = 1000;
+/** 解析のほかに、エンジンに読ませた量の記録 */
+const sent: string[] = [];
+/** 「go nodes N」に、1秒あたりこの量の速さで答える。null なら即答する */
+let pace: number | null = null;
 
 // 実物のエンジンの代わりに、台本どおりに指す偽エンジンを使う。応手は即答し、解析には1秒かかる。
 vi.mock("../src/engine/loader", () => ({
@@ -32,12 +40,17 @@ vi.mock("../src/engine/loader", () => ({
           analyzed.push(moves);
           queueMicrotask(() => emit("info depth 3 score cp 30 multipv 1 nodes 1000 pv 1g1f"));
           running = setTimeout(() => finish("1g1f"), ANALYSIS_MS);
+        } else if (c === "go infinite") {
+          running = setTimeout(() => finish("1g1f"), 1e9);
         } else if (c.startsWith("go")) {
+          sent.push(c);
           const best = replies[moves] ?? "resign";
-          queueMicrotask(() => {
+          const answer = () => {
             if (best !== "resign") emit(`info depth 9 score cp 30 multipv 1 nodes 1000 pv ${best}`);
             finish(best);
-          });
+          };
+          if (pace) running = setTimeout(answer, (Number(c.split(" ")[2]) / pace) * 1000);
+          else queueMicrotask(answer);
         }
         if (c === "stop" && running) {
           clearTimeout(running);
@@ -65,7 +78,7 @@ beforeEach(async () => {
     "7g7f 3c3d 6g6f": "4c4d",
   });
   analyzed.length = 0;
-  store.newGame({ human: Color.BLACK, level: 5 }, InitialPositionSFEN.STANDARD);
+  store.newGame({ human: Color.BLACK, persona: AI }, InitialPositionSFEN.STANDARD);
   await store.startEngine();
 });
 
@@ -164,22 +177,78 @@ describe("対局", () => {
     // 終局後の検討では両方の駒を動かせる
     expect(store.movable.value).toBe(Color.WHITE);
 
-    store.newGame({ human: Color.BLACK, level: 5 }, InitialPositionSFEN.STANDARD);
+    store.newGame({ human: Color.BLACK, persona: AI }, InitialPositionSFEN.STANDARD);
     store.resign();
     expect(store.outcome.value?.kind).toBe("lose");
   });
 
   it("詰ませたら勝利になる", async () => {
-    store.newGame({ human: Color.BLACK, level: 5 }, "4k4/9/4P4/9/9/9/9/9/4K4 b G 1");
+    store.newGame({ human: Color.BLACK, persona: AI }, "4k4/9/4P4/9/9/9/9/9/4K4 b G 1");
     await play("G*5b");
     expect(store.outcome.value).toEqual({ kind: "win", reason: "詰み・1手" });
+  });
+
+  it("人間風の相手は、間を置いてから、よく指される手で応じる", async () => {
+    // 偽の時計を進めても、モデルの読み込みは終わらないので、先に読んでおく
+    await readHabits();
+    const persona = { id: "kyu9", taste: 0 };
+    store.newGame({ human: Color.BLACK, persona }, InitialPositionSFEN.STANDARD);
+    await play("7g7f");
+    expect(line()).toEqual(["7g7f"]);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(line()).toHaveLength(2);
+    expect(store.record.value.metadata.getStandardMetadata("whiteName" as never)).toBe("人間風 9級");
+  });
+
+  it("人間風の相手が考えている間に待ったをしても、前の局面の手は指されない", async () => {
+    const persona = { id: "kyu9", taste: 0 };
+    store.newGame({ human: Color.BLACK, persona }, InitialPositionSFEN.STANDARD);
+    await play("7g7f");
+    store.takeBack();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(line()).toEqual([]);
+  });
+
+  it("AI 上から上は、エンジンの最善手を、決めた量だけ読んで指す", async () => {
+    const line = "7g7f 3c3d 2g2f 4c4d 2f2e 2b3c 3i4h 3a3b 5g5f 8b4b 5i6h 5a6b";
+    store.newGame({ human: Color.BLACK, persona: { id: "ai4", taste: 0 } }, InitialPositionSFEN.STANDARD);
+    expect(playerNames(store.record.value)[1]).toBe("AI 全力");
+    const moves = line.split(" ");
+    for (let i = 0; i < moves.length; i += 2) replies[moves.slice(0, i + 1).join(" ")] = moves[i + 1];
+    replies[`${line} 6h7h`] = "6b7b";
+    for (const usi of moves.filter((_, i) => i % 2 === 0)) await play(usi);
+    sent.length = 0;
+    await play("6h7h");
+    expect(sent).toEqual(["go nodes 2500000"]);
+    expect(usiOf(store.current.value)).toBe("6b7b");
+  });
+
+  it("王手をかけたら、相手は盤の「王手」の表示が消えるまで待ってから応じる", async () => {
+    replies["R*5e"] = "5a4b";
+    store.newGame({ human: Color.BLACK, persona: AI }, "4k4/9/9/9/9/9/9/9/4K4 b R 1");
+    await play("R*5e");
+    expect(line()).toEqual(["R*5e"]);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(line()).toEqual(["R*5e", "5a4b"]);
+  });
+
+  it("前の版で保存した対局は、Lv に近い段階の相手と続きを指す", async () => {
+    await play("7g7f");
+    const saved = { id: "old", title: "", createdAt: 0, updatedAt: 0, moves: 2, playing: true, tree: serializeTree(store.record.value) };
+    store.openSaved({ ...saved, config: { human: "black", level: 10 } });
+    expect(store.config.value?.persona.id).toBe("ai4");
+    await play("2g2f");
+    expect(line()).toEqual(["7g7f", "3c3d", "2g2f", "8c8d"]);
+    // 今はない段階は、いちばん下の段階にする。戦型の好みは残す
+    store.openSaved({ ...saved, config: { human: "black", persona: { id: "gone", taste: 0.25 } } });
+    expect(store.config.value?.persona).toEqual({ id: "kyu9", taste: 0.25 });
   });
 
   it("途中の局面から別の対局を始めても、元の本譜は変わらない", async () => {
     await play("7g7f");
     await play("2g2f");
     store.goto(store.record.value.first.next!.next!);
-    store.playFromHere({ human: Color.BLACK, level: 5 });
+    store.playFromHere({ human: Color.BLACK, persona: AI });
     await play("6g6f");
     const fork = store.record.value.first.next!.next!;
     expect(children(fork).map(usiOf)).toEqual(["2g2f", "6g6f"]);
@@ -260,7 +329,7 @@ describe("解析", () => {
 
   it("新しい対局を始めたら、前の棋譜の解析はやめる", async () => {
     await vi.advanceTimersByTimeAsync(300);
-    store.newGame({ human: Color.WHITE, level: 5 }, InitialPositionSFEN.HANDICAP_ROOK);
+    store.newGame({ human: Color.WHITE, persona: AI }, InitialPositionSFEN.HANDICAP_ROOK);
     const before = analyzed.length;
     await vi.advanceTimersByTimeAsync(100);
     expect(analyzed.length).toBe(before + 1);
@@ -272,6 +341,27 @@ describe("解析", () => {
     store.updateSettings({ analysisNodes: 12_000_000 });
     expect(store.remaining.value).toBe(1);
     store.updateSettings({ analysisNodes: 4_000_000 });
+  });
+});
+
+describe("端末の速さ", () => {
+  afterEach(() => {
+    pace = null;
+    store.updateSettings({ speed: null });
+  });
+
+  it("測っているあいだは相手も解析も待ち、測り終えると速さを残して続ける", async () => {
+    pace = 300_000;
+    store.newGame({ human: Color.BLACK, persona: AI }, InitialPositionSFEN.STANDARD);
+    store.measureSpeed();
+    analyzed.length = 0;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(store.bench.value).toBeGreaterThan(0);
+    expect(analyzed).toEqual([]);
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(store.bench.value).toBeNull();
+    expect(store.settings.value.speed! / 300_000).toBeCloseTo(1, 1);
+    expect(analyzed.length).toBeGreaterThan(0);
   });
 });
 

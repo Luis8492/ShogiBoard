@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { LEVELS, pickMove, searchPlan } from "../src/engine/levels";
+import { pickMove, searchPlan } from "../src/engine/plan";
 import { type Job, Scheduler } from "../src/engine/scheduler";
-import { type EnginePort, MATE_CP, type SearchResult, UsiClient, parseInfo } from "../src/engine/usi";
+import { type EnginePort, MATE_CP, MAX_CP, type SearchResult, UsiClient, parseInfo } from "../src/engine/usi";
 
 describe("parseInfo", () => {
   const text = "info depth 15 seldepth 18 score cp -34 multipv 3 nodes 649165 nps 1 time 544 pv 8c8d P*2c 2h2b+";
@@ -30,6 +30,14 @@ describe("parseInfo", () => {
       mate: 0,
       pv: [],
     });
+  });
+
+  it("詰みではない値は、どんなに大きくても詰みより下に抑える", () => {
+    // やねうら王が千日手がらみの局面に返す値
+    const line = parseInfo("info depth 8 score cp 31111 multipv 10 pv 7e6g 4a7a+", 1)?.line;
+    expect(line).toEqual({ cp: MAX_CP, pv: ["7e6g", "4a7a+"] });
+    expect(parseInfo("info depth 8 score cp -31111 pv 7e6g", 1)?.line.cp).toBe(-MAX_CP);
+    expect(MAX_CP).toBeLessThan(parseInfo("info depth 8 score mate 99 pv G*5b", 1)!.line.cp);
   });
 
   it("途中経過や文字列の行は無視する", () => {
@@ -63,9 +71,10 @@ describe("pickMove", () => {
     expect(pickMove({ ...result([0, 0]), bestmove: "resign" }, 100, 1)).toBe("resign");
   });
 
-  it("最善手を指すレベルも、序盤だけは手を散らす", () => {
-    expect(searchPlan(LEVELS[9], 0).temperature).toBeGreaterThan(0);
-    expect(searchPlan(LEVELS[9], 40).temperature).toBe(0);
+  it("最善手を指す相手も、序盤だけは手を散らす", () => {
+    const best = { go: "nodes 2500000", multipv: 1, temperature: 0 };
+    expect(searchPlan(best, 0).temperature).toBeGreaterThan(0);
+    expect(searchPlan(best, 40)).toBe(best);
   });
 });
 

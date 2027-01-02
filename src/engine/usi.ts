@@ -21,6 +21,11 @@ export interface SearchResult extends SearchSnapshot {
 }
 
 export const MATE_CP = 30000;
+/**
+ * 詰み以外の評価値の上限。これを超える値は詰みとして扱う。
+ * やねうら王は千日手がらみの局面に cp 31111 のような特別な値を返すので、詰みより上に来ないよう、ここで抑える。
+ */
+export const MAX_CP = MATE_CP - 1000;
 
 export interface ParsedInfo {
   depth: number;
@@ -60,7 +65,7 @@ export function parseInfo(text: string, sideSign: 1 | -1): ParsedInfo | null {
         const kind = t[++i];
         const raw = t[++i];
         if (kind === "cp") {
-          cp = Number(raw);
+          cp = Math.max(-MAX_CP, Math.min(MAX_CP, Number(raw)));
         } else if (kind === "mate") {
           // 手番側が既に詰んでいる局面では "mate -0" が返るので、符号は文字列で見る
           const losing = raw.startsWith("-");
@@ -164,6 +169,12 @@ export class UsiClient {
       this.onInfo = null;
       this.searching = false;
     }
+  }
+
+  /** 局面を読んで、良い順に手と評価値（手番側から見た値）を返す。 */
+  async rank(position: string, multipv: number, go: string): Promise<[usi: string, cp: number][]> {
+    const { lines } = await this.search({ position, sideSign: 1, multipv, go });
+    return lines.filter((l) => l.pv.length).map((l) => [l.pv[0], l.cp]);
   }
 
   stop(): void {
