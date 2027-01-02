@@ -460,7 +460,8 @@ function SettingsDialog(props: { onClose: () => void }) {
       </label>
       <p class="credits">
         エンジン: <a href="https://github.com/mizar/YaneuraOu.wasm">やねうら王 WASM版</a>（GPL-3.0）／評価関数:
-        SuishoPetite（たややん氏）／駒の字形: しっぽり明朝（OFL-1.1）
+        SuishoPetite（たややん氏）／駒の字形: しっぽり明朝（OFL-1.1）／このアプリのソースコード:{" "}
+        <a href="https://github.com/Luis8492/ShogiBoard">GitHub</a>（GPL-3.0）
       </p>
     </Sheet>
   );
