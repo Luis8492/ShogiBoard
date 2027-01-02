@@ -1,5 +1,5 @@
 // 1. 応答に COOP / COEP ヘッダーを足し、GitHub Pages 上でも SharedArrayBuffer を使えるようにする
-// 2. 一度読み込んだものをキャッシュし、オフラインでも対局と解析ができるようにする
+// 2. インストール時にアプリの一式をキャッシュし、オフラインでも対局と解析ができるようにする
 // キャッシュ名と事前キャッシュの一覧は、ビルド時に vite.config.ts が埋め込む
 const CACHE = "shogiboard-__VERSION__";
 const ASSETS = __ASSETS__;

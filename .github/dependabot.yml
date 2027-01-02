@@ -1,0 +1,21 @@
+# 依存の更新を、月に1回、種類ごとに1つの PR にまとめて知らせる
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      npm:
+        patterns: ["*"]
+    ignore:
+      # 型は、CI の Node（deploy.yml の node-version）と同じ版にそろえておく
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

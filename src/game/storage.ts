@@ -65,7 +65,38 @@ export async function listGames(): Promise<SavedGame[]> {
   return games.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-// ---- 設定（小さいので localStorage） ----
+// ---- 設定など（小さいので localStorage） ----
+
+/**
+ * localStorage は、同じ場所（https://<user>.github.io/）に置いたほかのサイトと共用になる。
+ * 名前がぶつからないよう、キーの頭にアプリの名前を付ける。
+ */
+const PREFIX = "shogiboard:";
+
+/**
+ * 保存しておいた値。前の版は頭に何も付けずに保存していたので、なければそちらを読み、今の名前で保存し直す。
+ * 前の版のキーは消さない（ほかのサイトのものかもしれない）。保存されていないか、読めなければ null
+ */
+export function readStored(key: string): string | null {
+  try {
+    const value = localStorage.getItem(PREFIX + key);
+    if (value !== null) return value;
+    const old = localStorage.getItem(key);
+    if (old !== null) localStorage.setItem(PREFIX + key, old);
+    return old;
+  } catch {
+    return null;
+  }
+}
+
+/** プライベートブラウズなどで保存できなくても、動作には支障がないので、失敗は無視する */
+export function writeStored(key: string, value: string): void {
+  try {
+    localStorage.setItem(PREFIX + key, value);
+  } catch {
+    // 保存できなくても続行する
+  }
+}
 
 export interface Settings {
   /** 1局面あたりの解析量（ノード数）。どの局面も必ずこの量だけ読む。 */
@@ -81,16 +112,12 @@ export interface Settings {
 
 export function loadSettings(defaults: Settings): Settings {
   try {
-    return { ...defaults, ...JSON.parse(localStorage.getItem("settings") ?? "{}") };
+    return { ...defaults, ...JSON.parse(readStored("settings") ?? "{}") };
   } catch {
     return defaults;
   }
 }
 
 export function storeSettings(settings: Settings): void {
-  try {
-    localStorage.setItem("settings", JSON.stringify(settings));
-  } catch {
-    // プライベートブラウズなどで保存できなくても、動作には支障がない
-  }
+  writeStored("settings", JSON.stringify(settings));
 }

@@ -25,8 +25,10 @@ import {
   type Settings,
   loadGame,
   loadSettings,
+  readStored,
   saveGame,
   storeSettings,
+  writeStored,
 } from "./storage";
 import {
   children,
@@ -750,11 +752,7 @@ export function flushSave(): void {
 }
 
 function rememberLast(id: string): void {
-  try {
-    localStorage.setItem("lastGame", id);
-  } catch {
-    // 保存できなくても続行する
-  }
+  writeStored("lastGame", id);
 }
 
 export function openSaved(game: SavedGame): void {
@@ -780,7 +778,7 @@ export function openSaved(game: SavedGame): void {
 /** 前回開いていた棋譜を復元する。スマホではタブがよく破棄されるため、対局中でも続きから指せるようにする。 */
 export async function restoreLast(): Promise<boolean> {
   try {
-    const id = localStorage.getItem("lastGame");
+    const id = readStored("lastGame");
     const game = id ? await loadGame(id) : undefined;
     if (!game) return false;
     openSaved(game);
