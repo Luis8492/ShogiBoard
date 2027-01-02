@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Color, InitialPositionSFEN } from "tsshogi";
 import { decodeKifFile, importText, toKif } from "../game/formats";
 import { MAX_SECONDS, OPPONENTS, type Opponent, getOpponent, nodesFor, opponentForLevel } from "../game/opponents";
-import { type SavedGame, deleteGame, listGames } from "../game/storage";
+import { type SavedGame, deleteGame, listGames, readStored, writeStored } from "../game/storage";
 import {
   type MatchConfig,
   aiTurn,
@@ -146,11 +146,7 @@ function MatchDialog(props: { fromHere: boolean; onClose: () => void }) {
     // 途中の局面から指し直すときは、同じ人が続きを指すように戦型の好みを引き継ぐ
     const taste = (props.fromHere && last?.persona.taste) || Math.random();
     const match: MatchConfig = { human, persona: { id: persona, taste } };
-    try {
-      localStorage.setItem("persona", persona);
-    } catch {
-      // 保存できなくても続行する
-    }
+    writeStored("persona", persona);
     if (props.fromHere) playFromHere(match);
     else newGame(match, sfen);
     props.onClose();
@@ -227,12 +223,8 @@ function MatchDialog(props: { fromHere: boolean; onClose: () => void }) {
 
 /** 前回選んだ相手の段階。前の版で選んだ Lv と、今はない段階は、近い段階に読み替える */
 function loadPersona(): string {
-  try {
-    const known = getOpponent(localStorage.getItem("persona"))?.id;
-    return known ?? opponentForLevel(Number(localStorage.getItem("level")) || null);
-  } catch {
-    return opponentForLevel(null);
-  }
+  const known = getOpponent(readStored("persona"))?.id;
+  return known ?? opponentForLevel(Number(readStored("level")) || null);
 }
 
 function KifDialog(props: { onClose: () => void }) {
