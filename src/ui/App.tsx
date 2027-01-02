@@ -26,7 +26,7 @@ import {
   updateSettings,
   useRecord,
 } from "../game/store";
-import { isTerminal, nodeData, playerNames } from "../game/tree";
+import { isTerminal, latestAnalysis, nodeData, playerNames } from "../game/tree";
 import { Board } from "./Board";
 import { BackToMain, BranchBar, NextMoves, atFork, offMain } from "./Branches";
 import { Candidates } from "./Candidates";
@@ -343,9 +343,12 @@ function EvalStrip() {
   const node = current.value;
   const state = engineState.value;
   const result = resultText(node);
-  const { analysis, live } = nodeData(result && node.prev ? node.prev : node);
-  const line = (analysis ?? live)?.lines[0];
-  // 途中経過は確定した評価と見分けがつくように薄く出す
+  const target = result && node.prev ? node.prev : node;
+  const { analysis, live } = nodeData(target);
+  // 対局中は、解析が終わるまで前の局面の評価を出しておく。1手ごとに互角へ戻ると、形勢が動いたように見えるため
+  const settled = mode.value === "play" ? latestAnalysis(target) : analysis;
+  const line = (settled ?? live)?.lines[0];
+  // 前の局面の評価や途中経過は、確定した評価と見分けがつくように薄く出す
   const provisional = !analysis;
   const { showEval: show, evalUnit: unit } = settings.value;
   const position = line ? evalPosition(line.cp, unit) : 0.5;

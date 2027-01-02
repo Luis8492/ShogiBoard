@@ -133,6 +133,14 @@ export function hasLegalMove(position: ImmutablePosition): boolean {
   return false;
 }
 
+/** node から遡って、いちばん近い解析済みの局面の結果（node 自身も含む） */
+export function latestAnalysis(node: Node): Analysis | undefined {
+  for (let n: Node | null = node; n; n = n.prev) {
+    const { analysis } = nodeData(n);
+    if (analysis?.lines.length) return analysis;
+  }
+}
+
 /** その手の良し悪し。前後どちらかの局面が未解析なら null。 */
 export function nodeJudgement(node: Node): { judgement?: Judgement; loss: number } | null {
   if (!(node.move instanceof Move) || !node.prev) return null;
