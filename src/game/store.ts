@@ -12,10 +12,14 @@ import {
   judgeJishogiDeclaration,
   reverseColor,
 } from "tsshogi";
-import { getLevel, pickMove, searchPlan } from "../engine/levels";
 import { type LoadedEngine, loadEngine } from "../engine/loader";
-import { type Job, Scheduler } from "../engine/scheduler";
+import { type Plan, pickMove } from "../engine/plan";
+import { type Job, Scheduler, type Task } from "../engine/scheduler";
 import type { SearchResult } from "../engine/usi";
+import { readHabits } from "../human/habit";
+import type { Profile } from "../human/profile";
+import { type Memory, type Thought, pauseFor, think } from "../human/think";
+import { getOpponent, opponentForLevel, wayOf } from "./opponents";
 import {
   type SavedGame,
   type Settings,
@@ -40,7 +44,7 @@ import {
 } from "./tree";
 
 const ANALYSIS_MULTIPV = 3;
-/** 弱いレベルは一瞬で指し終わるので、指し手を見失わない程度の間を置く */
+/** 序盤のくじは一瞬で指し終わるので、指し手を見失わない程度の間を置く */
 const MIN_THINK_MS = 600;
 /** 王手をかけられたとき。すぐ指すと、盤に出す「王手」の表示が途中で切れる */
 const MIN_THINK_CHECKED_MS = 1200;
@@ -48,7 +52,8 @@ const SAVED_PV_LENGTH = 20;
 
 export interface MatchConfig {
   human: Color;
-  level: number;
+  /** 相手の段階（opponents.ts）。taste は戦型の好みで、1局の間は変えない。 */
+  persona: { id: string; taste: number };
 }
 
 // ---- 状態 ----
@@ -71,6 +76,7 @@ export const settings = signal<Settings>(
     evalUnit: "rate",
     showGraph: false,
     aiResigns: true,
+    speed: null,
   }),
 );
 export const engineState = signal<
@@ -138,6 +144,7 @@ export async function startEngine(): Promise<void> {
   engines = [];
   analyzingNode = null;
   cancelPendingAi();
+  bench.value = null;
   engineState.value = { kind: "loading" };
   if (!globalThis.crossOriginIsolated) {
     engineState.value = {
@@ -158,6 +165,8 @@ export async function startEngine(): Promise<void> {
       console.warn("対局用のエンジンを起動できないため、解析用と兼用します", e);
     }
     engineState.value = { kind: "ready" };
+    // 人間風の相手の序盤のモデルを、先に読んでおく。最初の手を待たせず、後でアプリが更新されて古いファイルが消えても困らない。失敗しても、使うときに読み直す
+    void readHabits().catch(() => {});
     schedulers = player
       ? [
           new Scheduler(player.client, nextAiJob, engineFailed),
@@ -171,15 +180,74 @@ export async function startEngine(): Promise<void> {
 
 function engineFailed(e: unknown): void {
   console.error(e);
+  bench.value = null;
   engineState.value = {
     kind: "error",
     message: `エンジンを起動できませんでした: ${e instanceof Error ? e.message : String(e)}`,
   };
 }
 
-function nextAiJob(): Job | null {
+function nextAiJob(): Job | Task | null {
+  if (bench.peek() !== null) return BENCH;
   const node = current.peek();
-  return aiTurn.peek() && pendingAi?.node !== node ? aiJob(node) : null;
+  if (!aiTurn.peek() || pendingAi?.node === node) return null;
+  const { persona } = config.peek()!;
+  const way = wayOf(getOpponent(persona.id)!, node.ply, settings.peek().speed);
+  return "profile" in way ? humanTask(node, way.profile, persona.taste) : aiJob(node, way.plan);
+}
+
+// ---- 端末の速さ ----
+
+/** 端末の速さを測っているあいだの、進み具合（0〜1）。測っていなければ null */
+export const bench = signal<number | null>(null);
+
+/** 速さを測る局面。人の対局の24・50・76・102手目から、形勢の近いものを選んだ（すぐ詰む局面では、読み切って早く終わってしまう） */
+const BENCH_POSITIONS = [
+  "sfen l2gkg1nl/6r2/1pnspsbpp/p1pp1pp2/7P1/P1P1PG3/1PBP1PP1P/2K2S1R1/LNSG3NL b - 25",
+  "sfen ln4gkl/6gs1/1p1sb1np1/p1ppr1p1p/2P1pP3/2SP1SP1P/PPB1PGNP1/3R2GK1/LN6L b p 51",
+  "sfen l3r1s1l/5gk2/ppg2pnpp/5bp2/3P5/2P1pP3/P2GsNPPP/2SB1SK2/L3+RG1NL b 4Pn 77",
+  "sfen l2+P3nl/3+R+P1g1k/4p1bs1/p3sPppp/2p6/2P1PpPPP/P1+pb1GNS1/1+r3SGK1/L+n6L b GPn 103",
+];
+/** はじめに速さの見当を付ける読みの量と、そのあと1局面にかける秒数 */
+const BENCH_TRIAL = 100_000;
+const BENCH_SECONDS = 2.5;
+
+/** 対局用のエンジンで決まった局面を読ませて、かかった時間を測る。対局中と同じく、読む前に記憶を消す */
+const BENCH: Task = {
+  key: "bench",
+  run: async (client, isAborted) => {
+    /** 決まった量を読むのにかかる秒数。読んだ量の報告は読み終える前のものなので、当てにしない */
+    const time = async (position: string, nodes: number) => {
+      const from = performance.now();
+      await client.search({ position, sideSign: 1, multipv: 1, go: `nodes ${nodes}`, clearHash: true });
+      return Math.max(1, performance.now() - from) / 1000;
+    };
+    // 最初の読みは、エンジンの準備が入って遅いので、捨てる
+    await time(BENCH_POSITIONS[0], BENCH_TRIAL);
+    let speed = BENCH_TRIAL / (await time(BENCH_POSITIONS[1], BENCH_TRIAL));
+    let [nodes, seconds] = [0, 0];
+    for (const [i, position] of BENCH_POSITIONS.entries()) {
+      if (isAborted()) return;
+      const amount = Math.max(BENCH_TRIAL, Math.round(speed * BENCH_SECONDS));
+      seconds += await time(position, amount);
+      nodes += amount;
+      speed = nodes / seconds;
+      if (!isAborted()) bench.value = (i + 1) / BENCH_POSITIONS.length;
+    }
+    if (isAborted()) return;
+    bench.value = null;
+    updateSettings({ speed: Math.round(speed) });
+  },
+};
+
+/** 測っているあいだ、解析用のエンジンにも読ませておく。対局中は、解析と同時に動いて遅くなるため */
+const BENCH_LOAD: Job = { key: "bench-load", position: BENCH_POSITIONS[1], sideSign: 1, multipv: ANALYSIS_MULTIPV, go: "infinite", onDone: () => {} };
+
+/** この端末の速さを測り、設定に残す。10秒ほどかかる */
+export function measureSpeed(): void {
+  if (engineState.peek().kind !== "ready" || bench.peek() !== null) return;
+  bench.value = 0;
+  poke();
 }
 
 /** 解析を始めて、まだ終わっていない局面 */
@@ -193,6 +261,7 @@ let analyzingNode: Node | null = null;
  * 浅い仮の答えを先に出すと、後から評価が変わって混乱のもとになるので、そうはしない。
  */
 function nextAnalysisJob(): Job | null {
+  if (bench.peek() !== null) return BENCH_LOAD;
   const node = current.peek();
   // 対局中は、手が進んでも読みかけの局面を最後まで読む。検討中は、見ている局面を優先する。
   const unfinished =
@@ -287,33 +356,73 @@ function throttledRender(): void {
   }, 200);
 }
 
-function aiJob(node: Node): Job {
-  const { level: levelId } = config.peek()!;
-  const level = getLevel(levelId);
-  const plan = searchPlan(level, node.ply);
+/** エンジンに読ませて指す手番 */
+function aiJob(node: Node, plan: Plan): Job {
   const sideSign = signOf(node.nextColor);
   const startedAt = Date.now();
   return {
-    key: `move:${nodeData(node).id}:${levelId}`,
+    key: `move:${nodeData(node).id}:${plan.multipv}:${plan.temperature}:${plan.go}`,
     position: enginePosition(record.peek(), node),
     sideSign,
     multipv: plan.multipv,
     go: plan.go,
-    // 前の手の読みを引き継ぐと、レベルごとの強さが安定しない
+    // 前の手の読みを引き継ぐと、段階ごとの強さが安定しない
     clearHash: true,
     onDone: (result, aborted) => {
-      if (aborted || !aiTurn.peek() || current.peek() !== node) return;
-      const minimum = record.peek().position.checked ? MIN_THINK_CHECKED_MS : MIN_THINK_MS;
-      const wait = Math.max(0, minimum - (Date.now() - startedAt));
-      pendingAi = {
-        node,
-        timer: setTimeout(() => {
-          pendingAi = null;
-          applyAiMove(result, plan.temperature, sideSign);
-        }, wait),
-      };
+      if (aborted) return;
+      playAfter(node, startedAt + minimumThink(), () => applyAiMove(result, plan.temperature, sideSign));
     },
   };
+}
+
+/** 相手が、手番が来てから指すまでに置く間の下限。王手をかけられたときは、盤に出す「王手」の表示が途中で切れないように長くする */
+const minimumThink = (): number => (record.peek().position.checked ? MIN_THINK_CHECKED_MS : MIN_THINK_MS);
+
+/** 決まった手を、時刻 at になってから指す。その前に局面が変わっていたら何もしない。 */
+function playAfter(node: Node, at: number, play: () => void): void {
+  if (!aiTurn.peek() || current.peek() !== node) return;
+  const timer = setTimeout(
+    () => {
+      pendingAi = null;
+      play();
+    },
+    Math.max(0, at - Date.now()),
+  );
+  pendingAi = { node, timer };
+}
+
+/** 人間風の相手が、前の手番で考えたこと。手順が食い違えば使われないので、対局が変わっても消さなくてよい。保存はしない */
+let memory: Memory | undefined;
+
+/** 人間風の相手の手番 */
+function humanTask(node: Node, profile: Profile, taste: number): Task {
+  return {
+    key: `human:${nodeData(node).id}:${profile.id}`,
+    run: async (client, isAborted) => {
+      const startedAt = Date.now();
+      const thought = await think({
+        start: record.peek().initialPosition.sfen,
+        moves: pathTo(node).flatMap((n) => (n.move instanceof Move ? [n.move.usi] : [])),
+        profile,
+        taste,
+        memory,
+        search: async (...query) => (isAborted() ? [] : client.rank(...query)),
+      });
+      if (!isAborted())
+        playAfter(node, startedAt + Math.max(pauseFor(thought), minimumThink()), () => {
+          memory = thought.memory;
+          applyThought(thought);
+        });
+    },
+  };
+}
+
+function applyThought(thought: Thought): void {
+  const rec = record.peek();
+  const move = rec.position.createMoveByUSI(thought.usi);
+  const resigns = thought.hopeless && settings.peek().aiResigns;
+  if (move && !resigns && rec.position.isValidMove(move)) appendMove(move);
+  else finish(SpecialMoveType.RESIGN);
 }
 
 function applyAiMove(result: SearchResult, temperature: number, sideSign: 1 | -1): void {
@@ -330,6 +439,11 @@ function applyAiMove(result: SearchResult, temperature: number, sideSign: 1 | -1
   }
 }
 
+/** 保存した対局の相手。前の版の対局（Lv で選んだ相手）と、今はない段階は、近い段階に読み替える */
+function personaOf({ level, persona }: NonNullable<SavedGame["config"]>): MatchConfig["persona"] {
+  return { id: getOpponent(persona?.id)?.id ?? opponentForLevel(level), taste: persona?.taste ?? Math.random() };
+}
+
 function cancelPendingAi(): void {
   if (pendingAi) clearTimeout(pendingAi.timer);
   pendingAi = null;
@@ -339,7 +453,7 @@ function cancelPendingAi(): void {
 
 export function newGame(match: MatchConfig, initialSfen: string): void {
   const rec = new ShogiRecord(Position.newBySFEN(initialSfen)!);
-  const ai = `やねうら王 Lv${match.level}`;
+  const ai = getOpponent(match.persona.id)!.name;
   const humanIsBlack = match.human === Color.BLACK;
   setPlayerNames(rec, humanIsBlack ? "あなた" : ai, humanIsBlack ? ai : "あなた");
   replaceRecord(rec, { match, playing: true });
@@ -625,7 +739,7 @@ export function flushSave(): void {
     createdAt,
     updatedAt: Date.now(),
     moves: rec.length,
-    config: match && { human: match.human, level: match.level },
+    config: match && { human: match.human, persona: match.persona },
     playing: mode.peek() === "play" || live !== null,
     tree: serializeTree(rec, live ?? rec.current),
   };
@@ -650,7 +764,7 @@ export function openSaved(game: SavedGame): void {
   promoting = false;
   batch(() => {
     record.value = deserializeTree(game.tree);
-    config.value = game.config && { human: game.config.human as Color, level: game.config.level };
+    config.value = game.config && { human: game.config.human as Color, persona: personaOf(game.config) };
     mode.value = game.playing && game.config ? "play" : "review";
     liveNode.value = null;
     flipped.value = game.config?.human === Color.WHITE;

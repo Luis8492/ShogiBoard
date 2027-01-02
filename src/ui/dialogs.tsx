@@ -1,19 +1,22 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Color, InitialPositionSFEN } from "tsshogi";
-import { LEVELS } from "../engine/levels";
 import { decodeKifFile, importText, toKif } from "../game/formats";
+import { MAX_SECONDS, OPPONENTS, type Opponent, getOpponent, nodesFor, opponentForLevel } from "../game/opponents";
 import { type SavedGame, deleteGame, listGames } from "../game/storage";
 import {
   type MatchConfig,
   aiTurn,
+  bench,
   canDeclareWin,
   config,
   current,
   declareWin,
+  engineState,
   flipped,
   flushSave,
   forgetIfCurrent,
+  measureSpeed,
   mode,
   newGame,
   nodesPerSecond,
@@ -132,16 +135,19 @@ function MatchDialog(props: { fromHere: boolean; onClose: () => void }) {
   const [side, setSide] = useState<Color | "random">(
     props.fromHere ? (last?.human ?? current.value.nextColor) : (last?.human ?? "random"),
   );
-  const [level, setLevel] = useState(last?.level ?? loadLevel());
+  const [persona, setPersona] = useState(last?.persona.id ?? loadPersona());
+  const opponent = getOpponent(persona)!;
   const [sfen, setSfen] = useState<string>(InitialPositionSFEN.STANDARD);
   const handicap = !props.fromHere && sfen !== InitialPositionSFEN.STANDARD;
 
   const start = () => {
     const human =
       side !== "random" ? side : handicap || Math.random() < 0.5 ? Color.BLACK : Color.WHITE;
-    const match: MatchConfig = { human, level };
+    // 途中の局面から指し直すときは、同じ人が続きを指すように戦型の好みを引き継ぐ
+    const taste = (props.fromHere && last?.persona.taste) || Math.random();
+    const match: MatchConfig = { human, persona: { id: persona, taste } };
     try {
-      localStorage.setItem("level", String(level));
+      localStorage.setItem("persona", persona);
     } catch {
       // 保存できなくても続行する
     }
@@ -201,17 +207,16 @@ function MatchDialog(props: { fromHere: boolean; onClose: () => void }) {
           </div>
         </fieldset>
         <label class="field">
-          <span class="field-row">
-            相手の強さ <b>Lv{level}</b>
-          </span>
-          <input
-            type="range"
-            min="1"
-            max={LEVELS.length}
-            value={level}
-            onInput={(e) => setLevel(Number(e.currentTarget.value))}
-          />
+          相手
+          <select value={persona} onChange={(e) => setPersona(e.currentTarget.value)}>
+            {OPPONENTS.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
         </label>
+        {opponent.nodes !== undefined && <SpeedCheck opponent={opponent} />}
         <button type="submit" class="primary">
           対局を始める
         </button>
@@ -220,11 +225,13 @@ function MatchDialog(props: { fromHere: boolean; onClose: () => void }) {
   );
 }
 
-function loadLevel(): number {
+/** 前回選んだ相手の段階。前の版で選んだ Lv と、今はない段階は、近い段階に読み替える */
+function loadPersona(): string {
   try {
-    return Number(localStorage.getItem("level")) || 3;
+    const known = getOpponent(localStorage.getItem("persona"))?.id;
+    return known ?? opponentForLevel(Number(localStorage.getItem("level")) || null);
   } catch {
-    return 3;
+    return opponentForLevel(null);
   }
 }
 
@@ -375,6 +382,36 @@ function GamesDialog(props: { onClose: () => void }) {
   );
 }
 
+const man = (nodes: number): string => `${Math.round(nodes / 10000).toLocaleString()}万局面`;
+
+/** 端末の速さを測るボタンと、その結果。opponent が1手に読む量と、かかる時間を出す */
+function SpeedCheck({ opponent: { name, nodes = 0 } }: { opponent: Opponent }) {
+  const { speed } = settings.value;
+  const progress = bench.value;
+  const amount = nodesFor(nodes, speed);
+  return (
+    <div class="field">
+      <p class="hint" role="status">
+        {speed === null
+          ? `${name}は1手に${man(nodes)}読みます。端末の速さを測っておくと、1手が約${MAX_SECONDS}秒に収まるように、読む量を抑えます。`
+          : `この端末は1秒に約${man(speed)}読めます。${name}は1手に${man(amount)}、約${(amount / speed).toFixed(1)}秒です${amount < nodes ? `（本来の${man(nodes)}から抑えています）` : ""}。`}
+      </p>
+      <button
+        type="button"
+        class="action"
+        disabled={progress !== null || engineState.value.kind !== "ready"}
+        onClick={measureSpeed}
+      >
+        {progress !== null
+          ? `測っています… ${Math.round(progress * 100)}%`
+          : speed === null
+            ? "速さを測る（約10秒）"
+            : "測り直す（約10秒）"}
+      </button>
+    </div>
+  );
+}
+
 const DEPTHS: [number, string][] = [
   [2_000_000, "軽い"],
   [4_000_000, "標準"],
@@ -408,6 +445,10 @@ function SettingsDialog(props: { onClose: () => void }) {
             `この端末では1局面に約${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)}秒、100手で約${Math.max(1, Math.round((seconds * 100) / 60))}分です。`}
           対局中に間に合わなかった分は、対局後に続けます。
         </p>
+      </fieldset>
+      <fieldset class="field">
+        <legend>この端末の速さ</legend>
+        <SpeedCheck opponent={OPPONENTS[OPPONENTS.length - 1]} />
       </fieldset>
       <label class="check">
         <input

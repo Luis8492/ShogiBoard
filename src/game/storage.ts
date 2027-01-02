@@ -8,7 +8,8 @@ export interface SavedGame {
   updatedAt: number;
   /** 一覧表示用 */
   moves: number;
-  config: { human: "black" | "white"; level: number } | null;
+  /** level は、前の版で保存した対局にだけある（Lv1〜10）。今は persona に相手の段階を入れる */
+  config: { human: "black" | "white"; level?: number; persona?: { id: string; taste: number } } | null;
   /** 対局の途中か（開き直したときに続きから指せるようにする） */
   playing: boolean;
   tree: SavedTree;
@@ -58,6 +59,8 @@ export interface Settings {
   /** スマホで、盤の下にグラフを出しておくか（広い画面では常に出す） */
   showGraph: boolean;
   aiResigns: boolean;
+  /** この端末で、対局用のエンジンが1秒に読む量（ノード数）。測っていなければ null */
+  speed: number | null;
 }
 
 export function loadSettings(defaults: Settings): Settings {

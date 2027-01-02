@@ -48,6 +48,7 @@ function serviceWorker(): Plugin {
       const assets = ["./"];
       for (const [name, item] of Object.entries(bundle).sort(([a], [b]) => (a < b ? -1 : 1))) {
         hash.update(name).update(item.type === "chunk" ? item.code : item.source);
+        // 後から読むもの（人間風の相手の序盤のモデル）も、オフラインで指せるように入れる
         if (name !== "index.html" && !name.endsWith("LICENSE.md")) assets.push(name);
       }
       for (const name of PUBLIC_FILES) {
