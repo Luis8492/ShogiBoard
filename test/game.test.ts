@@ -8,6 +8,7 @@ import {
   deserializeTree,
   enginePosition,
   hasLegalMove,
+  latestAnalysis,
   leafOf,
   nodeData,
   nodeJudgement,
@@ -66,6 +67,23 @@ describe("棋譜ツリー", () => {
   it("選択中の分岐の末端が分かる", () => {
     const { fork } = branched();
     expect(usiOf(leafOf(fork))).toBe("6g6f");
+  });
+
+  it("解析が終わっていない局面では、遡っていちばん近い解析済みの局面の評価が分かる", () => {
+    const { record, fork } = branched();
+    const node = record.current;
+    expect(latestAnalysis(node)).toBeUndefined();
+
+    nodeData(record.first).analysis = analysis(30);
+    nodeData(fork.next!).analysis = analysis(-500); // 別の分岐の評価は使わない
+    nodeData(node).live = { depth: 1, nodes: 10, lines: [{ cp: 999, pv: [] }] };
+    expect(latestAnalysis(node)?.lines[0].cp).toBe(30);
+
+    nodeData(fork).analysis = analysis(200);
+    expect(latestAnalysis(node)?.lines[0].cp).toBe(200);
+
+    nodeData(node).analysis = analysis(-80);
+    expect(latestAnalysis(node)?.lines[0].cp).toBe(-80);
   });
 
   it("本譜から外れた最初の手が分かる", () => {
@@ -166,10 +184,11 @@ describe("棋譜の入出力", () => {
 });
 
 describe("形勢の位置", () => {
-  it("勝率でも評価値でも互角は中央になり、評価値は±2000で振り切れる", () => {
+  it("勝率でも評価値でも互角は中央になり、評価値は±4500で振り切れる", () => {
     expect(evalPosition(0, "rate")).toBe(0.5);
     expect(evalPosition(0, "score")).toBe(0.5);
-    expect(evalPosition(1000, "score")).toBe(0.75);
+    expect(evalPosition(2250, "score")).toBe(0.75);
+    expect(evalPosition(4500, "score")).toBe(1);
     expect(evalPosition(30000, "score")).toBe(1);
     expect(evalPosition(-5000, "score")).toBe(0);
   });
